@@ -4,6 +4,8 @@
 //! (`vectors/cases.json`, made by `vectors/make-vectors.mjs`). `plugin` is the Envoy glue and builds for wasm only.
 pub mod chain;
 pub mod fields;
+pub mod fields_profile;
+pub mod key_record;
 pub mod policy;
 pub mod redact;
 pub mod sign;

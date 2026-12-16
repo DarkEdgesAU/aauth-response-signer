@@ -27,6 +27,53 @@ pub enum Decision {
     Refuse(&'static str),
 }
 
+/// The answer for a policy that may also be unable to decide, with the changed fields when they were worked out from the bodies.
+#[derive(Debug, PartialEq)]
+pub enum Assessment {
+    Permit { changed: Option<Vec<String>> },
+    Refuse { reason: &'static str, changed: Option<Vec<String>> },
+    Indeterminate(&'static str),
+}
+
+fn allowed(grants: &[Grant], kid: &str, class: &str, field: &str) -> bool {
+    grants.iter().any(|g| g.kid == kid && g.may == class && g.fields.iter().any(|granted| covers(granted, field)))
+}
+
+/// May the intermediary that signed `label` have produced `produced`? With the body it received, the changed fields are worked out and
+/// every one must be granted. Without it, a policy that requires independent verification cannot decide, and one that does not falls
+/// back on the fields the caller was told about.
+pub fn assess(chain: &Chain, label: &str, received: Option<&[u8]>, produced: &[u8], stated: &[String], grants: &[Grant], require_independent: bool) -> Assessment {
+    let refuse = |reason| Assessment::Refuse { reason, changed: None };
+    let Some(received) = received else {
+        if require_independent { return Assessment::Indeterminate("received_body_unavailable"); }
+        return match decide(chain, label, Evidence::Stated(stated), grants) {
+            Decision::Permit => Assessment::Permit { changed: None },
+            Decision::Refuse(reason) => refuse(reason),
+        };
+    };
+    let Some(hop) = chain.hops.iter().find(|hop| hop.label == label && !hop.is_origin) else { return refuse("signer_not_in_chain") };
+    let class = match hop.mod_class.as_deref() {
+        Some(class @ ("redact" | "narrow")) => class,
+        _ => return refuse("redaction_not_declared"),
+    };
+    if hop.received_digest.as_deref() != Some(content_digest(received).as_str()) { return refuse("original_is_not_what_was_received"); }
+    if hop.digest != content_digest(produced) { return refuse("body_is_not_what_was_signed"); }
+    let (Ok(before), Ok(after)) = (serde_json::from_slice::<Value>(received), serde_json::from_slice::<Value>(produced)) else { return refuse("change_cannot_be_read") };
+    let (mut changed, mut added) = (vec![], false);
+    differences(&before, &after, "", &mut changed, &mut added);
+    changed.sort();
+    if added || !changed.iter().all(|field| allowed(grants, &hop.kid, class, field)) {
+        return Assessment::Refuse { reason: "change_outside_authorized_fields", changed: Some(changed) };
+    }
+    Assessment::Permit { changed: Some(changed) }
+}
+
+/// May this intermediary have hidden these fields? For a response signed with field digests, where `hidden` comes from verification.
+pub fn assess_hidden(chain: &Chain, hidden: &[String], grants: &[Grant]) -> Assessment {
+    let Some(hop) = chain.hops.iter().find(|hop| !hop.is_origin) else { return Assessment::Refuse { reason: "signer_not_in_chain", changed: None } };
+    if hidden.iter().all(|field| allowed(grants, &hop.kid, "redact", field)) { Assessment::Permit { changed: None } } else { Assessment::Refuse { reason: "redaction_not_authorized", changed: None } }
+}
+
 fn escape(key: &str) -> String { key.replace('~', "~0").replace('/', "~1") }
 
 /// JSON pointers of everything that differs, and whether anything was added that was not there before.

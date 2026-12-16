@@ -68,7 +68,7 @@ fn verification_agrees_with_the_reference_on_every_case() {
         let body = text(&case["response"]["body"]).as_bytes();
         let response = Response { status: case["response"]["status"].as_u64().unwrap() as u16, headers: &headers, body };
         let req = &case["request"];
-        let request = Request { method: text(&req["method"]), authority: text(&req["authority"]), path: text(&req["path"]), signature: req["signature"].as_str(), target_uri: None };
+        let request = Request { method: text(&req["method"]), authority: text(&req["authority"]), path: text(&req["path"]), signature: req["signature"].as_str(), target_uri: None, signed: None };
         let got = verify_chain(&response, &request, &keys, &token_keys, case["now"].as_i64().unwrap(), case["maxAge"].as_i64());
         let expect = &case["expect"];
         if expect["ok"].as_bool().unwrap() {

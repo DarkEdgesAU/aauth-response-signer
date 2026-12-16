@@ -18,6 +18,22 @@ pub struct Request<'a> {
     pub signature: Option<&'a str>,
     /// The request's full target URI, for an origin that binds `@target-uri` instead of the authority and the path.
     pub target_uri: Option<&'a str>,
+    /// The request as its sender signed it. With this, the origin must bind its response to that signature.
+    pub signed: Option<SignedRequest<'a>>,
+}
+
+/// A signed request: its `signature-input` and `signature` headers, and the keys its signature may be checked with.
+pub struct SignedRequest<'a> {
+    pub signature_input: &'a str,
+    pub signature: &'a str,
+    pub keys: KeyidKeys<'a>,
+}
+
+/// What ties the body to the resource's signature: a digest of the whole body, or signed digests of its fields (see `fields_profile`).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Profile {
+    Body,
+    Fields,
 }
 
 /// A key found by a signature's `keyid`, for responses that carry no Signature-Key header at all.
@@ -74,6 +90,39 @@ impl Cid {
 }
 
 const ORIGIN_COMPONENTS: [&str; 3] = ["@status", "content-type", "content-digest"];
+const FIELD_ORIGIN_COMPONENTS: [&str; 3] = ["@status", "content-type", "aauth-field-digests"];
+
+/// Checks that the request's signature `label` is a valid signature of this request. A response that covers only the signature's value
+/// says nothing about the method or the URI, so without this the signature could be copied onto any other request.
+fn check_request_signature(label: &str, request: &Request, signed: &SignedRequest) -> Result<(), String> {
+    let inputs = parse_dictionary(signed.signature_input).map_err(|e| format!("the request's signature-input cannot be read ({e})"))?;
+    let signatures = parse_dictionary(signed.signature).map_err(|e| format!("the request's signature cannot be read ({e})"))?;
+    let (Some(input), Some(signature)) = (inputs.iter().find(|m| m.label == label), signatures.iter().find(|m| m.label == label)) else { return Err(format!("the request has no signature called {label}")) };
+    let mut lines = Vec::new();
+    let mut names = Vec::new();
+    for item in &input.items {
+        let id = component(item)?;
+        let value = match (id.name.as_str(), item.params.is_empty()) {
+            ("@method", true) => request.method.to_uppercase(),
+            ("@authority", true) => request.authority.to_lowercase(),
+            ("@path", true) => request.path.to_string(),
+            ("@target-uri", true) => request.target_uri.ok_or("the request's target URI is not known")?.to_string(),
+            _ => return Err(format!("the request's signature covers {}, which cannot be checked here", id.name)),
+        };
+        lines.push(format!("{}: {value}", id.text()));
+        names.push(id.name);
+    }
+    let has = |name: &str| names.iter().any(|n| n == name);
+    if !(has("@method") && (has("@target-uri") || (has("@authority") && has("@path")))) { return Err("the request's signature does not cover its method and target".into()); }
+    lines.push(format!("\"@signature-params\": {}", input.raw));
+    let Some(Bare::Str(kid)) = param(&input.params, "keyid") else { return Err("the request's signature names no key".into()) };
+    let Some(found) = (signed.keys)(kid) else { return Err(format!("the request is signed by {kid}, whose key is not known")) };
+    let Some(Bare::Bytes(encoded)) = signature.items.first().map(|i| &i.value) else { return Err("the request's signature is not a byte sequence".into()) };
+    let bytes = B64.decode(encoded).map_err(|_| "the request's signature is not base64".to_string())?;
+    let verified = VerifyingKey::from_bytes(&found.public).ok().zip(Signature::from_slice(&bytes).ok()).map(|(key, sig)| key.verify(lines.join("\n").as_bytes(), &sig).is_ok()).unwrap_or(false);
+    if !verified { return Err("the request's signature does not match this request".into()); }
+    Ok(())
+}
 
 fn component(item: &crate::fields::Item) -> Result<Cid, String> {
     let Bare::Str(name) = &item.value else { return Err("a covered component is not a string".into()) };
@@ -95,7 +144,7 @@ fn value_of(cid: &Cid, response: &Response, request: &Request, digest: &str) -> 
             ("@path", None) => Ok(request.path.to_string()),
             ("@target-uri", None) => request.target_uri.map(String::from).ok_or_else(|| "the request's target URI is not known".to_string()),
             ("signature", Some(label)) => {
-                let header = request.signature.ok_or("the request's signature is missing")?;
+                let header = request.signed.as_ref().map(|s| s.signature).or(request.signature).ok_or("the request's signature is missing")?;
                 member(header, label).map(String::from).ok_or_else(|| format!("signature has no entry for {label}"))
             }
             _ => Err(format!("cannot cover {} from the request", cid.name)),
@@ -107,6 +156,7 @@ fn value_of(cid: &Cid, response: &Response, request: &Request, digest: &str) -> 
         ("content-type", None) => header("content-type").map(|v| v.trim().to_string()).ok_or_else(|| "there is no content-type".to_string()),
         ("signature", Some(label)) => upstream("signature", label),
         ("aauth-received-digest", Some(label)) => upstream("aauth-received-digest", label),
+        (name @ ("aauth-field-digests" | "aauth-hidden"), None) => header(name).map(|v| v.trim().to_string()).ok_or_else(|| format!("there is no {name}")),
         _ => Err(format!("cannot cover {}", cid.name)),
     }
 }
@@ -167,6 +217,11 @@ pub fn verify_chain(response: &Response, request: &Request, keys: &dyn Fn(&str, 
 /// `verify_chain`, also accepting a response with no Signature-Key header whose signatures name their keys by `keyid`. `keyid_keys` is
 /// asked only then, and nothing is found unless the caller provides it.
 pub fn verify_chain_with(response: &Response, request: &Request, keys: &dyn Fn(&str, &str) -> Option<[u8; 32]>, token_keys: TokenKeys, keyid_keys: KeyidKeys, now: i64, max_age: Option<i64>) -> Result<Chain, String> {
+    verify(Profile::Body, response, request, keys, token_keys, keyid_keys, now, max_age)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn verify(profile: Profile, response: &Response, request: &Request, keys: &dyn Fn(&str, &str) -> Option<[u8; 32]>, token_keys: TokenKeys, keyid_keys: KeyidKeys, now: i64, max_age: Option<i64>) -> Result<Chain, String> {
     let h = response.headers;
     let (Some(input_text), Some(signature_text)) = (h.get("signature-input"), h.get("signature")) else { return Err("the response is not signed".into()) };
     let inputs = parse_dictionary(input_text).map_err(|e| format!("signature-input cannot be read ({e})"))?;
@@ -202,8 +257,21 @@ pub fn verify_chain_with(response: &Response, request: &Request, keys: &dyn Fn(&
     }
     if order.len() != inputs.len() { return Err("there are signatures outside the chain".into()); }
 
-    let digest_header = h.get("content-digest").ok_or("there is no content-digest")?;
-    if *digest_header != content_digest(response.body) { return Err("the body does not match its content-digest".into()); }
+    let digest_header = match profile {
+        Profile::Body => {
+            let header = h.get("content-digest").ok_or("there is no content-digest")?;
+            if *header != content_digest(response.body) { return Err("the body does not match its content-digest".into()); }
+            header.clone()
+        }
+        // The body is checked field by field, by the caller, once the signatures have verified.
+        Profile::Fields => String::new(),
+    };
+    let origin_components = if profile == Profile::Body { &ORIGIN_COMPONENTS } else { &FIELD_ORIGIN_COMPONENTS };
+    // AAuth-Hidden is one header, not one entry per signer, so only one re-signer can speak for it.
+    if profile == Profile::Fields {
+        if order.len() > 2 { return Err("field digests support one re-signer".into()); }
+        if order.len() == 1 && h.contains_key("aauth-hidden") { return Err("aauth-hidden is present and no re-signer signed it".into()); }
+    }
 
     let mut hops = Vec::new();
     for (index, (label, upstream_label)) in order.iter().enumerate() {
@@ -212,26 +280,35 @@ pub fn verify_chain_with(response: &Response, request: &Request, keys: &dyn Fn(&
         let names: Vec<String> = ids.iter().map(Cid::text).collect();
         let mut need: Vec<String> = Vec::new();
         if is_origin {
-            need.extend(ORIGIN_COMPONENTS.iter().map(|n| Cid::new(n, false, None).text()));
-            let bound: &[&str] = if names.contains(&Cid::new("@target-uri", true, None).text()) { &["@method", "@target-uri"] } else { &["@method", "@authority", "@path"] };
-            need.extend(bound.iter().map(|n| Cid::new(n, true, None).text()));
-            if request.signature.is_some() { need.push(Cid::new("signature", true, Some("sig")).text()); }
+            need.extend(origin_components.iter().map(|n| Cid::new(n, false, None).text()));
+            if let Some(signed) = &request.signed {
+                let Some(bound) = ids.iter().find(|c| c.req && c.name == "signature").and_then(|c| c.key.clone()) else { return Err(format!("{label} does not cover the request's signature")) };
+                check_request_signature(&bound, request, signed)?;
+            } else {
+                let bound: &[&str] = if names.contains(&Cid::new("@target-uri", true, None).text()) { &["@method", "@target-uri"] } else { &["@method", "@authority", "@path"] };
+                need.extend(bound.iter().map(|n| Cid::new(n, true, None).text()));
+                if request.signature.is_some() { need.push(Cid::new("signature", true, Some("sig")).text()); }
+            }
         } else {
             need.push(Cid::new("signature", false, upstream_label.as_deref()).text());
-            need.push(Cid::new("aauth-received-digest", false, Some(label)).text());
-            need.extend(ORIGIN_COMPONENTS.iter().map(|n| Cid::new(n, false, None).text()));
+            if profile == Profile::Body {
+                need.push(Cid::new("aauth-received-digest", false, Some(label)).text());
+                need.extend(ORIGIN_COMPONENTS.iter().map(|n| Cid::new(n, false, None).text()));
+            } else {
+                need.extend(["@status", "content-type", "aauth-hidden"].iter().map(|n| Cid::new(n, false, None).text()));
+            }
         }
         let missing: Vec<&String> = need.iter().filter(|n| !names.contains(n)).collect();
         if !missing.is_empty() { return Err(format!("{label} does not cover {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))); }
         // The digest this signature was made over: the current one for the outermost, else the one the next signer recorded as received.
-        let digest_for = if index == 0 {
+        let digest_for = if index == 0 || profile == Profile::Fields {
             digest_header.clone()
         } else {
             let next = &order[index - 1].0;
             received.iter().find(|m| &m.label == next).and_then(text_of).map(String::from).ok_or_else(|| format!("{next} recorded no received digest, so {label} cannot be rebuilt"))?
         };
         let entry = received.iter().find(|m| &m.label == label);
-        if !is_origin && entry.is_none() { return Err(format!("{label} is an intermediary and has no AAuth-Received-Digest entry")); }
+        if !is_origin && profile == Profile::Body && entry.is_none() { return Err(format!("{label} is an intermediary and has no AAuth-Received-Digest entry")); }
         let input = inputs.iter().find(|m| &m.label == label).expect("a label in the order is an input");
         let Some(Bare::Int(created)) = param(&input.params, "created") else { return Err(format!("{label} has no created time")) };
         let by_keyid = match (h.contains_key("signature-key"), param(&input.params, "keyid")) {
@@ -269,7 +346,7 @@ pub fn verify_chain_with(response: &Response, request: &Request, keys: &dyn Fn(&
             Some(e) if !is_origin => (text_of(e).map(String::from), match e.items.first().and_then(|i| param(&i.params, "mod")) { Some(Bare::Token(t)) | Some(Bare::Str(t)) => Some(t.clone()), _ => None }),
             _ => (None, None),
         };
-        let changed = !is_origin && received_digest.as_deref() != Some(digest_for.as_str());
+        let changed = !is_origin && profile == Profile::Body && received_digest.as_deref() != Some(digest_for.as_str());
         hops.push(Hop { label: label.clone(), signer_id: id.unwrap_or_default(), issuer, kid: kid.unwrap_or_default(), created: *created, is_origin, digest: digest_for, received_digest, mod_class, changed });
     }
     hops.reverse();

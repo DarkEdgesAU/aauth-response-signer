@@ -126,7 +126,7 @@ impl Context for Hop {
         };
         let seen_path = if seen_path.is_empty() { "/".to_string() } else { seen_path };
         let seen_authority = config.origin_authority.clone().unwrap_or(authority);
-        let request = Request { method: "GET", authority: &seen_authority, path: &seen_path, signature: None, target_uri: None };
+        let request = Request { method: "GET", authority: &seen_authority, path: &seen_path, signature: None, target_uri: None, signed: None };
         let keys = |id: &str, kid: &str| config.trusted_keys.iter().find(|k| k.id == id && k.kid == kid).and_then(|k| hex32(&k.public_key_hex).ok());
         let token_keys = |iss: &str, kid: Option<&str>| config.trusted_issuers.iter().find(|i| i.iss == iss && i.kid.as_deref().is_none_or(|k| Some(k) == kid)).and_then(|i| hex32(&i.public_key_hex).ok());
         let chain = match verify_chain(&Response { status, headers: &headers, body: &body }, &request, &keys, &token_keys, now as i64, Some(config.max_age_secs)) {
