@@ -113,7 +113,7 @@ Source: [`src/fields.rs`](src/fields.rs), [`src/sign.rs`](src/sign.rs)
 ## 4. Reproduce
 
 ```sh
-git clone https://github.com/darkedges/aauth-response-signer
+git clone https://github.com/DarkEdgesAU/aauth-response-signer
 cd aauth-response-signer
 node build.mjs
 

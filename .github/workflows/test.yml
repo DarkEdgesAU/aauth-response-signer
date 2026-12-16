@@ -1,0 +1,60 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      suite_ref:
+        description: Branch, tag or commit of stafordtituss/amep to take the shared test cases from
+        default: interop-aauth-response
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests and wasm build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node build.mjs
+
+  interop:
+    name: Shared AAuth test cases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: stafordtituss/amep
+          ref: ${{ inputs.suite_ref || 'interop-aauth-response' }}
+          path: amep
+          persist-credentials: false
+          sparse-checkout: interop/aauth-response-signing
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run the shared test cases
+        shell: bash
+        run: |
+          set -o pipefail
+          commit=$(git -C amep rev-parse HEAD)
+          status=0
+          node conformance.mjs amep/interop/aauth-response-signing 2>&1 | tee "$RUNNER_TEMP/results.txt" || status=$?
+          {
+            echo "### Shared AAuth test cases"
+            echo "stafordtituss/amep at [\`${commit:0:7}\`](https://github.com/stafordtituss/amep/tree/$commit/interop/aauth-response-signing)"
+            echo '```'
+            cat "$RUNNER_TEMP/results.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
