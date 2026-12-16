@@ -1,21 +1,23 @@
 # Test report
 
-Run on 16 December 2026, from a clean copy of this repository, in the `rust:1-slim` container (`node build.mjs` and `node conformance.mjs`).
+Run on 16 December 2026 by GitHub Actions. Every push re-runs it against the latest version of the shared test cases, with each case listed on the
+run's summary page: [Actions → Test](https://github.com/DarkEdgesAU/aauth-response-signer/actions/workflows/test.yml).
 
 | | Result |
 |---|---|
-| Shared AAuth response-signing test cases | **15 of 15 results as expected** |
-| This implementation's own tests | **26 of 26 pass** |
+| Shared AAuth response-signing test cases | **All 25 cases: 31 of 31 results as expected** |
+| This implementation's own tests | **45 of 45 pass** |
 | Build as a proxy-wasm module for Envoy (`wasm32-wasip1`) | Builds |
 
 ## 1. Shared test cases
 
 [stafordtituss/amep](https://github.com/stafordtituss/amep), `interop/aauth-response-signing`, branch `interop-aauth-response` at commit
-[`8c03ab9`](https://github.com/stafordtituss/amep/tree/8c03ab9b5227cef81de9e5f32a1b85338fc75c19/interop/aauth-response-signing).
-Fixtures, keys and `expected.json` used unmodified. Every result is compared in full with `expected.json`: verified or not, the chain and its order,
-each declared modification, and the reason code on failure.
+[`d3a8b21`](https://github.com/stafordtituss/amep/tree/d3a8b21101f9453d77d17d2e6b354b2545dcd8b0/interop/aauth-response-signing).
+Fixtures, keys and `expected.json` used unmodified. Every result is compared in full with `expected.json`. A case with both a signature finding and a
+policy finding counts as two results.
 
-Chains are listed outermost signer first.
+Chains are listed outermost signer first. In every case the request is signed by the agent, the resource's response covers that signature, and the
+request's signature is verified against the request.
 
 | Case | What happens | Result | Matches |
 |---|---|---|:-:|
@@ -34,6 +36,22 @@ Chains are listed outermost signer first.
 | 10a, policy | `gw-1` may redact `/card` | Permit | Yes |
 | 10b, signatures | The same redaction of `/card` | Verified: `gw` (redact), `res` | Yes |
 | 10b, policy | `gw-1` may redact only `/total` | Refuse: `redaction_not_authorized` | Yes |
+| 10c, signatures | Declares a `/card` redaction, also changes `/total` | Verified: `gw` (redact), `res` | Yes |
+| 10c, policy | The received body is given | Refuse: `change_outside_authorized_fields`, changed `/card`, `/total` | Yes |
+| 10d, signatures | The same response as 10c | Verified: `gw` (redact), `res` | Yes |
+| 10d, policy | No received body; independent verification required | Indeterminate: `received_body_unavailable` | Yes |
+| 10e, signatures | Changes only `/card` | Verified: `gw` (redact), `res` | Yes |
+| 10e, policy | The received body is given | Permit, changed `/card` | Yes |
+| 11 | A valid response presented with another request to the same URL | Refused: `signature_invalid` | Yes |
+| 12a, field digests | `gw-1` hides `/card` and declares it | Verified, hidden: `/card` | Yes |
+| 12a, policy | `gw-1` may redact `/card` | Permit | Yes |
+| 12b | `gw-1` hides `/card` and `/total`, declares only `/card` | Refused: `hidden_field_not_declared`, `/total` | Yes |
+| 12c | `gw-1` changes `/total` | Refused: `field_value_mismatch`, `/total` | Yes |
+| 12d | `gw-1` hides `/currency`, which may not be hidden | Refused: `field_not_hideable`, `/currency` | Yes |
+| 13a | Resource key rotated out; the agent stored the JWK | Verified: `res`, key from `stored_jwk` | Yes |
+| 13b | Resource key rotated out; the agent stored its thumbprint | Verified: `res`, key from `past_keys` | Yes |
+| 13c | The past-keys source serves another key under the same `kid` | Refused: `stored_thumbprint_mismatch` | Yes |
+| 13d | Resource key rotated out; nothing was stored | Refused: `unknown_key` | Yes |
 
 ## 2. Our own tests
 
@@ -72,6 +90,27 @@ Source: [`tests/interop.rs`](tests/interop.rs), [`src/policy.rs`](src/policy.rs)
 
 Source: [`tests/interop.rs`](tests/interop.rs)
 
+### Ways round the newer features
+
+[`tests/current_draft.rs`](tests/current_draft.rs). The first three rows and the duplicate-field row are not covered by the shared cases.
+
+| Attempt | Result | Test |
+|---|---|---|
+| Copy a valid request signature onto a request for a different URL | Refused | `copying_the_request_signature_onto_another_url_is_caught` |
+| Copy a valid request signature onto a `DELETE` | Refused | `copying_the_request_signature_onto_another_method_is_caught` |
+| Bind to a request signature that covers the method but not the URL | Refused | `a_request_signature_that_does_not_cover_the_url_is_not_enough` |
+| Answer a signed request with a response bound only to its method and URL | Refused | `a_response_that_does_not_cover_the_request_signature_is_refused` |
+| Present the response to one request as the response to another for the same URL | Refused | `it_is_not_a_response_to_another_request_for_the_same_url` |
+| Hide a field without declaring it | Refused | `an_undeclared_hide_is_refused` |
+| Hide a field the resource did not mark hideable, and declare it | Refused | `hiding_a_fixed_field_is_refused_even_when_declared` |
+| Change a value | Refused | `a_changed_value_is_refused` |
+| Add a field the resource never signed | Refused | `an_added_field_is_refused` |
+| Put `"total":"0.00"` before the signed `"total":"126.00"`, so two parsers read different totals | Refused | `a_field_named_twice_is_refused` |
+| Hide a field the resource allows, but policy does not allow this proxy to | Refused by policy | `a_hide_is_still_subject_to_policy` |
+| Supply a past key that does not match the stored thumbprint | Refused | `a_past_key_that_does_not_match_the_thumbprint_is_refused` |
+| Supply past keys when no thumbprint was stored | Refused | `past_keys_without_a_stored_thumbprint_are_not_believed` |
+| Use a stored key recorded for a different `kid` | Refused | `a_record_for_another_key_id_is_not_used` |
+
 ### Agreement with a second implementation
 
 Vectors produced by a separate JavaScript implementation of the same draft (that implementation is not published here; the vectors are).
@@ -101,16 +140,31 @@ Source: [`src/fields.rs`](src/fields.rs), [`src/sign.rs`](src/sign.rs)
 ## 3. How to read these results
 
 - **This is verification of recorded responses.** The shared cases are fixtures, and they were run against the library. They were not sent through a running Envoy.
-- **How independent this is.** The Rust was written against the draft and against our own JavaScript implementation. Lookup by `keyid` and support for
-  `@target-uri` were added after reading the shared fixtures.
-- **Reason codes are mapped.** The verifier reports failures as descriptive messages; the test runner maps them to the shared suite's codes
+- **How independent this is.** The Rust was written against the draft and against our own JavaScript implementation, and extended from the shared suite's
+  README, fixtures and `expected.json`. The suite's checker and generator (`check.py`, `gen.py`) were not used. The computation of a field digest is not
+  in the README; it was derived from fixture 12a.
+- **Reason codes are mapped.** The chain verifier reports failures as descriptive messages; the test runner maps them to the shared suite's codes
   (see `code()` in [`tests/conformance.rs`](tests/conformance.rs)). An unmapped failure is passed through and fails the comparison.
 - **Signature age is not tested** by the shared cases, which carry a fixed signing time; the runner applies no maximum age.
 - **In 10a and 10b the changed field is an input.** Those fixtures state which field was redacted, so they test the authorization decision and not
-  whether the statement is true. A proxy that changed `/total` while the case said `/card` would be permitted. Detecting that needs the body the proxy
-  received, which is what the tests in section 2 do. From the signed response alone, a redaction cannot be told apart from a rewrite.
+  whether the statement is true. 10c and 10e test that, by giving the body the proxy received.
 
-## 4. Reproduce
+## 4. Notes for the draft and the shared cases
+
+Things that came up implementing this:
+
+1. **The field digest needs specifying.** The fixtures use `SHA-256(salt bytes || JSON pointer || value as compact JSON)`. That is not written down, and
+   "value as compact JSON" needs rules for escaping, numbers and key order before two implementations will agree on every value.
+2. **A verifier must check the request's signature, not only that the response covers it.** Otherwise a valid request signature can be copied onto a
+   request for another URL or method and the response still verifies. A case like 11, with the original signature headers and a changed URL, would test this.
+3. **Field digests need a rule for duplicate keys.** With no digest over the whole body, a body naming `total` twice can show the signed value to one
+   parser and a different value to another. This implementation refuses such a body.
+4. **`AAuth-Hidden` with more than one re-signer is undefined.** It is one header, so a second re-signer would replace what the first one signed. This
+   implementation accepts at most one re-signer for field digests.
+
+## 5. Reproduce
+
+Docker and Node are the only requirements.
 
 ```sh
 git clone https://github.com/DarkEdgesAU/aauth-response-signer
@@ -119,6 +173,6 @@ node build.mjs
 
 git clone https://github.com/stafordtituss/amep ../amep
 git -C ../amep fetch origin interop-aauth-response
-git -C ../amep checkout 8c03ab9b5227cef81de9e5f32a1b85338fc75c19
+git -C ../amep checkout d3a8b21101f9453d77d17d2e6b354b2545dcd8b0
 node conformance.mjs ../amep/interop/aauth-response-signing
 ```
