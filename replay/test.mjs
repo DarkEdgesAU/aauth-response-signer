@@ -2,7 +2,7 @@
 //   node replay/build.mjs && node --test replay/test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPublicKey, verify as edVerify } from 'node:crypto';
+import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { build, outcome, runner } from './site/scenarios.js';
 
@@ -24,6 +24,19 @@ test('an editable step re-verifies to the same answer with what the page passes 
     const again = run({ op, response: step.message, request: step.request ?? fx.answered, keys: step.keys ?? Object.values(fx.signers).filter((k) => k.id !== 'https://rogue.example'), now: fx.now });
     assert.deepEqual({ ok: again.ok, error: again.error }, { ok: step.verdict.ok, error: step.verdict.error }, step.title);
   }
+});
+
+test('every response shows its bodies, and each matches the digest signed for it except where it was tampered with', () => {
+  const mismatches = [];
+  for (const variant of scenarios.flatMap((s) => s.variants)) {
+    for (const step of variant.steps.filter((s) => s.message?.status && s.message.headers.signature)) {
+      assert.ok(step.bodies?.length, `${variant.title}: ${step.title}`);
+      for (const b of step.bodies.filter((b) => b.header)) {
+        if (b.signed !== `sha-256=:${createHash('sha256').update(b.body).digest('base64')}:`) mismatches.push(`${variant.id}: ${b.title}`);
+      }
+    }
+  }
+  assert.deepEqual(mismatches, ['tampered: The agent received']);
 });
 
 test('a refused rewrite names the field that changed', () => {
