@@ -5,6 +5,7 @@
 pub mod chain;
 pub mod fields;
 pub mod fields_profile;
+pub mod key_log;
 pub mod key_record;
 pub mod policy;
 pub mod redact;

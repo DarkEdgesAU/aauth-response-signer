@@ -12,11 +12,13 @@ use sha2::{Digest, Sha256};
 pub enum Source {
     StoredJwk,
     PastKeys,
+    /// From a transparency log's receipt for a key set version that holds the key (see `key_log`).
+    TransparencyLog,
 }
 
 impl Source {
     pub fn code(self) -> &'static str {
-        match self { Source::StoredJwk => "stored_jwk", Source::PastKeys => "past_keys" }
+        match self { Source::StoredJwk => "stored_jwk", Source::PastKeys => "past_keys", Source::TransparencyLog => "transparency_log" }
     }
 }
 
