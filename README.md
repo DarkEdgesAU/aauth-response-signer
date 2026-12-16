@@ -1,5 +1,7 @@
 # aauth-response-signer
 
+[![Test](https://github.com/DarkEdgesAU/aauth-response-signer/actions/workflows/test.yml/badge.svg)](https://github.com/DarkEdgesAU/aauth-response-signer/actions/workflows/test.yml)
+
 A Rust implementation of AAuth response signing through intermediaries: it verifies a chain of signatures from an origin through one or more
 proxies, adds a proxy's own signature layer, and decides whether a change a proxy made was permitted. It is the response signer of an AI gateway,
 and builds as a proxy-wasm module for Envoy.
@@ -29,6 +31,8 @@ node build.mjs
 # the shared AAuth test cases, from a checkout of stafordtituss/amep
 node conformance.mjs <checkout>/interop/aauth-response-signing
 ```
+
+GitHub Actions runs both on every push and pull request, taking the shared test cases from the latest commit of their `interop-aauth-response` branch.
 
 The test cases are not copied into this repository. `conformance.mjs` mounts the folder read-only and reads only its JSON.
 
