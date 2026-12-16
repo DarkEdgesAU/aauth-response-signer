@@ -11,6 +11,21 @@ use std::{fs, path::Path};
 
 fn text(v: &Value) -> &str { v.as_str().expect("a string") }
 
+/// The results as JUnit XML, which is what CI test reporters read. One test case per compared result.
+fn junit(results: &[(String, Option<String>)]) -> String {
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let failures = results.iter().filter(|(_, failure)| failure.is_some()).count();
+    let mut out = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>\n<testsuite name=\"AAuth response-signing cases\" tests=\"{}\" failures=\"{failures}\" errors=\"0\" time=\"0\">\n", results.len());
+    for (name, failure) in results {
+        out += &format!("<testcase classname=\"aauth-response-signing\" name=\"{}\" time=\"0\"", esc(name));
+        match failure {
+            None => out += "/>\n",
+            Some(why) => out += &format!("><failure message=\"{0}\">{0}</failure></testcase>\n", esc(why)),
+        }
+    }
+    out + "</testsuite>\n</testsuites>\n"
+}
+
 fn headers_of(fixture: &Value) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = HashMap::new();
     for pair in fixture["response"]["headers"].as_array().unwrap() {
@@ -62,11 +77,10 @@ fn the_shared_aauth_response_signing_cases() {
     let dir = Path::new(&dir);
     let read = |path: &Path| -> Value { serde_json::from_slice(&fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap() };
     let (expected, jwks) = (read(&dir.join("expected.json")), read(&dir.join("keys.json")));
-    let (mut total, mut failed) = (0, 0);
+    let mut results: Vec<(String, Option<String>)> = Vec::new();
     let mut report = |name: &str, got: &Value, want: &Value| {
         let ok = got == want;
-        total += 1;
-        if !ok { failed += 1; }
+        results.push((name.to_string(), (!ok).then(|| format!("expected {want}, got {got}"))));
         println!("{} {name:52} {got}{}", if ok { "ok  " } else { "FAIL" }, if ok { String::new() } else { format!("   expected {want}") });
     };
     for (name, want) in expected.as_object().unwrap() {
@@ -86,6 +100,8 @@ fn the_shared_aauth_response_signing_cases() {
         };
         report(&format!("{name} policy"), &decision, &want["policy"]);
     }
+    let (total, failed) = (results.len(), results.iter().filter(|(_, failure)| failure.is_some()).count());
+    if let Ok(path) = std::env::var("AAUTH_JUNIT") { fs::write(&path, junit(&results)).unwrap_or_else(|e| panic!("{path}: {e}")); }
     println!("\n{} of {total} results as expected", total - failed);
     assert_eq!(failed, 0, "{failed} of {total} results differ from expected.json");
 }

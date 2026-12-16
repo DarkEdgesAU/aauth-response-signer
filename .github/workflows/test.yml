@@ -17,18 +17,39 @@ jobs:
   tests:
     name: Tests and wasm build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
-          node-version: 24
-      - run: node build.mjs
+          tool: nextest
+      # The shared cases have their own job and report, below.
+      - name: Run our tests
+        run: cargo nextest run --locked --profile ci -E 'not binary(conformance)'
+      - name: Report
+        if: ${{ !cancelled() && hashFiles('target/nextest/ci/junit.xml') != '' }}
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        with:
+          name: Our tests
+          path: target/nextest/ci/junit.xml
+          reporter: java-junit
+          list-tests: all
+          fail-on-error: false
+      - name: Build the wasm module
+        run: |
+          rustup target add wasm32-wasip1
+          cargo build --release --locked --target wasm32-wasip1
 
   interop:
     name: Shared AAuth test cases
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,18 +64,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Run the shared test cases
-        shell: bash
+      - name: Note which test cases these are
         run: |
-          set -o pipefail
           commit=$(git -C amep rev-parse HEAD)
-          status=0
-          node conformance.mjs amep/interop/aauth-response-signing 2>&1 | tee "$RUNNER_TEMP/results.txt" || status=$?
-          {
-            echo "### Shared AAuth test cases"
-            echo "stafordtituss/amep at [\`${commit:0:7}\`](https://github.com/stafordtituss/amep/tree/$commit/interop/aauth-response-signing)"
-            echo '```'
-            cat "$RUNNER_TEMP/results.txt"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit $status
+          echo "Test cases from stafordtituss/amep at [\`${commit:0:7}\`](https://github.com/stafordtituss/amep/tree/$commit/interop/aauth-response-signing)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run the shared test cases
+        run: node conformance.mjs amep/interop/aauth-response-signing --junit target/junit/aauth.xml
+      - name: Report
+        if: ${{ !cancelled() && hashFiles('target/junit/aauth.xml') != '' }}
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        with:
+          name: AAuth interop cases
+          path: target/junit/aauth.xml
+          reporter: java-junit
+          list-tests: all
+          fail-on-error: false
