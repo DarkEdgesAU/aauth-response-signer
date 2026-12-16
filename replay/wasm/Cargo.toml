@@ -1,0 +1,22 @@
+[package]
+name = "aauth-replay"
+version = "0.1.0"
+edition = "2021"
+description = "The response-signer library compiled for a browser, for the interactive replay."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+response-signer = { path = "../.." }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+# Its own workspace, so the library's lockfile and builds are untouched.
+[workspace]

@@ -9,6 +9,9 @@ and builds as a proxy-wasm module for Envoy.
 **Test results: [TEST-REPORT.md](TEST-REPORT.md)**, including a run of the shared test cases from
 [stafordtituss/amep `interop-aauth-response`](https://github.com/stafordtituss/amep/tree/interop-aauth-response): all 25 cases, 31 of 31 results as expected.
 
+**See it run: [interactive replay](https://darkedgesau.github.io/aauth-response-signer/)** of an agent getting permission and verifying a response that came back
+through two proxies, with this library running in the browser. There is a written [walkthrough](replay/WALKTHROUGH.md) to go with it.
+
 ## Where to look
 
 | File | What it does |

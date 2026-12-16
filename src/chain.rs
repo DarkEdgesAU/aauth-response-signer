@@ -168,6 +168,21 @@ fn base_of(ids: &[Cid], params: &str, response: &Response, request: &Request, di
     Ok(lines.join("\n"))
 }
 
+/// The signature base of one signature on a response: the exact text that signature was made over. For showing to a person; it verifies
+/// nothing. A signature that another one covers was made over the digest that signer recorded as received, so that digest is used.
+pub fn signature_base(response: &Response, request: &Request, label: &str) -> Result<String, String> {
+    let h = response.headers;
+    let inputs = parse_dictionary(h.get("signature-input").ok_or("the response is not signed")?)?;
+    let input = inputs.iter().find(|m| m.label == label).ok_or_else(|| format!("there is no signature called {label}"))?;
+    let ids = input.items.iter().map(component).collect::<Result<Vec<_>, _>>()?;
+    let mut digest = h.get("content-digest").cloned().unwrap_or_default();
+    let covering = inputs.iter().find(|m| m.items.iter().any(|i| component(i).is_ok_and(|c| c.name == "signature" && !c.req && c.key.as_deref() == Some(label))));
+    if let (Some(by), Some(text)) = (covering, h.get("aauth-received-digest")) {
+        if let Some(recorded) = parse_dictionary(text)?.iter().find(|m| m.label == by.label).and_then(text_of) { digest = recorded.to_string(); }
+    }
+    base_of(&ids, &input.raw, response, request, &digest)
+}
+
 /// The first hop vouched for by an issuer that is not among the signers accepted from it.
 pub fn unlisted_signer<'a>(chain: &'a Chain, listed: &dyn Fn(&str, &str) -> bool) -> Option<&'a Hop> {
     chain.hops.iter().find(|hop| hop.issuer.as_deref().is_some_and(|iss| !listed(iss, &hop.signer_id)))

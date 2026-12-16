@@ -15,7 +15,8 @@ base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 sha2 = "0.10"
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The Envoy glue only: the library also builds for wasm32-unknown-unknown, for the replay in `replay/`.
+[target.'cfg(all(target_arch = "wasm32", target_os = "wasi"))'.dependencies]
 serde = { version = "1", features = ["derive"] }
 proxy-wasm = "0.2"
 log = "0.4"
