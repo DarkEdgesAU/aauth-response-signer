@@ -32,7 +32,7 @@ node build.mjs
 node conformance.mjs <checkout>/interop/aauth-response-signing
 ```
 
-GitHub Actions runs both on every push and pull request, taking the shared test cases from the latest commit of their `interop-aauth-response` branch.
+GitHub Actions runs both on every push and pull request, with a report of each test case on the run's summary page, taking the shared test cases from the latest commit of their `interop-aauth-response` branch.
 
 The test cases are not copied into this repository. `conformance.mjs` mounts the folder read-only and reads only its JSON.
 
