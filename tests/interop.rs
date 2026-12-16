@@ -37,7 +37,7 @@ fn through_proxy(origin_kid: &str, origin_seed: u8, body: &str, class: &str) -> 
 }
 
 fn verify(headers: &HashMap<String, String>, body: &str, uri: &str) -> Result<Chain, String> {
-    let request = Request { method: "GET", authority: "", path: "", signature: None, target_uri: Some(uri) };
+    let request = Request { method: "GET", authority: "", path: "", signature: None, target_uri: Some(uri), signed: None };
     verify_chain_with(&Response { status: 200, headers, body: body.as_bytes() }, &request, &|_, _| None, &|_, _| None, &known, 100, Some(300))
 }
 
@@ -75,7 +75,7 @@ fn a_signature_key_header_is_never_bypassed_by_a_keyid() {
 #[test]
 fn nothing_is_found_by_keyid_unless_the_caller_asks_for_it() {
     let headers = through_proxy("resource-1", 1, ORIGINAL, "none");
-    let request = Request { method: "GET", authority: "", path: "", signature: None, target_uri: Some(URI) };
+    let request = Request { method: "GET", authority: "", path: "", signature: None, target_uri: Some(URI), signed: None };
     let error = verify_chain(&Response { status: 200, headers: &headers, body: ORIGINAL.as_bytes() }, &request, &|_, _| None, &|_, _| None, 100, Some(300)).unwrap_err();
     assert!(error.contains("has no Signature-Key"), "{error}");
 }
