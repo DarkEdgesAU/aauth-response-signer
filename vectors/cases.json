@@ -1,0 +1,1581 @@
+{
+  "source": {
+    "repository": "JavaScript reference implementation (not published)",
+    "file": "lib/response-chain.js",
+    "commit": "d7eeab0afbb7702ccf75aeee2093cb8dc46736dc"
+  },
+  "origin": {
+    "signerId": "https://origin.example",
+    "kid": "origin-1",
+    "publicKeyHex": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+    "createdAt": 1800000000
+  },
+  "gateway": {
+    "publicKeyHex": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+  },
+  "keys": [
+    {
+      "id": "https://origin.example",
+      "kid": "origin-1",
+      "publicKeyHex": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "id": "https://gateway.example",
+      "kid": "gateway-1",
+      "publicKeyHex": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+    },
+    {
+      "id": "https://cache.example",
+      "kid": "cache-1",
+      "publicKeyHex": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+    },
+    {
+      "id": "https://rogue.example",
+      "kid": "rogue-1",
+      "publicKeyHex": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c"
+    }
+  ],
+  "issuers": [
+    {
+      "iss": "https://agents.example",
+      "publicKeyHex": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1"
+    }
+  ],
+  "upstream": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+      "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\"",
+      "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:",
+      "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\""
+    },
+    "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+  },
+  "cases": [
+    {
+      "name": "redact one field, declared redact",
+      "input": {
+        "agentToken": null,
+        "label": "gateway",
+        "mod": "redact",
+        "created": 1800000005,
+        "signerId": "https://gateway.example",
+        "kid": "gateway-1",
+        "seedHex": "0202020202020202020202020202020202020202020202020202020202020202",
+        "newBody": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "expected": {
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      }
+    },
+    {
+      "name": "narrow declared",
+      "input": {
+        "agentToken": null,
+        "label": "gateway",
+        "mod": "narrow",
+        "created": 1800000005,
+        "signerId": "https://gateway.example",
+        "kid": "gateway-1",
+        "seedHex": "0202020202020202020202020202020202020202020202020202020202020202",
+        "newBody": "{\"customer\":\"42\",\"home_address\":\"1 Example St\"}"
+      },
+      "expected": {
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:cLZIOIrQZlh0nhea+sximE7L29JrDxyzcX0u9I5abZc=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:YKkuxLGdNJP7Q3nS1Od8KidfoUe9I91AJpWCAUt53uKhZpaflyW33sNpN3Hgp82rWFs4KT/z0kAKqa54X+VdDw==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=narrow"
+        },
+        "body": "{\"customer\":\"42\",\"home_address\":\"1 Example St\"}"
+      }
+    },
+    {
+      "name": "no class declared",
+      "input": {
+        "agentToken": null,
+        "label": "gateway",
+        "mod": null,
+        "created": 1800000005,
+        "signerId": "https://gateway.example",
+        "kid": "gateway-1",
+        "seedHex": "0202020202020202020202020202020202020202020202020202020202020202",
+        "newBody": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "expected": {
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:r8yvsJ8C4rEVDHTguZxaiM64SbOt7Mboue1JYfgXL/DOAO0P2EpDMjWe/hyubrgoN40IDxrvoyygUzRZgWRmAA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      }
+    },
+    {
+      "name": "unchanged, declared none",
+      "input": {
+        "agentToken": null,
+        "label": "gateway",
+        "mod": "none",
+        "created": 1800000005,
+        "signerId": "https://gateway.example",
+        "kid": "gateway-1",
+        "seedHex": "0202020202020202020202020202020202020202020202020202020202020202",
+        "newBody": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "expected": {
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:shfl6Yx1C2Qz+h0m3DeDqmZT0nKFAVUScgUo35DkxiJ9dDKXr/8yx/Eg3a5TyraL12dxy/MF4goaRUAxQV6kDw==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=none"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      }
+    },
+    {
+      "name": "redact one field, signed with an agent token",
+      "input": {
+        "agentToken": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6Z2F0ZXdheUBhZ2VudHMuZXhhbXBsZSIsImlhdCI6MTc5OTk5OTk0MCwiZXhwIjoxODAwMDAwOTAwLCJjbmYiOnsiandrIjp7ImNydiI6IkVkMjU1MTkiLCJ4IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsImt0eSI6Ik9LUCJ9fX0.QxjtejwPBCurf_V-pzrq2nqeaR-BK4KlTsvuFlKz9JQ1yC6boRNnY9hq-D9RUGfHXNMkvsG5nWXLp4aAEbhUBA",
+        "label": "gateway",
+        "mod": "redact",
+        "created": 1800000005,
+        "signerId": "https://gateway.example",
+        "kid": "gateway-1",
+        "seedHex": "0202020202020202020202020202020202020202020202020202020202020202",
+        "newBody": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "expected": {
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:yt2OsreKlpcWGL69MykX8VAgYbd+YAz0nDDvMamZDFuiu2b3IUMxXOjaE0tW4iv1KUsJuR2Cgwh9Zucwm9tmAw==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6Z2F0ZXdheUBhZ2VudHMuZXhhbXBsZSIsImlhdCI6MTc5OTk5OTk0MCwiZXhwIjoxODAwMDAwOTAwLCJjbmYiOnsiandrIjp7ImNydiI6IkVkMjU1MTkiLCJ4IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsImt0eSI6Ik9LUCJ9fX0.QxjtejwPBCurf_V-pzrq2nqeaR-BK4KlTsvuFlKz9JQ1yC6boRNnY9hq-D9RUGfHXNMkvsG5nWXLp4aAEbhUBA\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      }
+    }
+  ],
+  "verify": [
+    {
+      "name": "the origin alone",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "https://origin.example",
+            "issuer": null,
+            "changed": false,
+            "mod": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "origin then the gateway",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "https://origin.example",
+            "issuer": null,
+            "changed": false,
+            "mod": null
+          },
+          {
+            "label": "gateway",
+            "signerId": "https://gateway.example",
+            "issuer": null,
+            "changed": true,
+            "mod": "redact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "three hops",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:OQ6gHLh5F0QQfobfK/gdVwrRW2mZ0aNvUQLF8Pe7lYY=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\", cache=(\"signature\";key=\"gateway\" \"aauth-received-digest\";key=\"cache\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"cache-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:, cache=:u1qDWWOEj8otKuMTkvhZxbSRBBTSFbHqhCSKgO4meJ3iR5+AVMEfhp+Zyc0bS97eJcuFrEJTZkPb0KAV1tOaBw==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\", cache=jwks_uri;id=\"https://cache.example\";kid=\"cache-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact, cache=\"sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:\";mod=none"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}\n"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "https://origin.example",
+            "issuer": null,
+            "changed": false,
+            "mod": null
+          },
+          {
+            "label": "gateway",
+            "signerId": "https://gateway.example",
+            "issuer": null,
+            "changed": true,
+            "mod": "redact"
+          },
+          {
+            "label": "cache",
+            "signerId": "https://cache.example",
+            "issuer": null,
+            "changed": true,
+            "mod": "none"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reordered members and extra fields",
+      "response": {
+        "status": 200,
+        "headers": {
+          "via": "1.1 edge",
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\", origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\"",
+          "signature": "gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:, origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:",
+          "signature-key": "gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\", origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "https://origin.example",
+            "issuer": null,
+            "changed": false,
+            "mod": null
+          },
+          {
+            "label": "gateway",
+            "signerId": "https://gateway.example",
+            "issuer": null,
+            "changed": true,
+            "mod": "redact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the request is signed and the origin covers it",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req \"signature\";req;key=\"sig\");created=1800000000;keyid=\"origin-1\"",
+          "signature": "origin=:Zjg4ZzL2xy0Mtvg49E688kNl6JpIm1O/U4XpfJR96sj3nr0zZf27c0oVo4E6zPm9hz9sS4p1kG4TMVqurGRyDg==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": "sig=:Zm9v:"
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "https://origin.example",
+            "issuer": null,
+            "changed": false,
+            "mod": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "a different request path",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/43",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's signature does not match what it covers"
+      }
+    },
+    {
+      "name": "body changed, digest left",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":999}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "the body does not match its content-digest"
+      }
+    },
+    {
+      "name": "body and digest changed together",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:UEG/H3E98gR4Q1PoL2pKU1kxy2Tx9LSlrq/8tyCRiyI=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\""
+        },
+        "body": "{\"x\":1}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's signature does not match what it covers"
+      }
+    },
+    {
+      "name": "status changed after the gateway signed",
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "gateway's signature does not match what it covers"
+      }
+    },
+    {
+      "name": "content-type changed after the gateway signed",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/plain",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "gateway's signature does not match what it covers"
+      }
+    },
+    {
+      "name": "a received digest that is not what the origin sent",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:2SmKENGwc1g33EvYXaxkGw887yekfl1TpU8vP1svz/o=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "gateway's signature does not match what it covers"
+      }
+    },
+    {
+      "name": "an intermediary that leaves out what 6.3 requires",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", lazy=(\"signature\";key=\"origin\" \"@status\" \"content-digest\");created=1800000005;keyid=\"rogue-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, lazy=:JjCRKMmhUhTtdmbMgFnuO9yQ4HQG72jJkrnH/mMRhyeg/IO6gLu3yryfKNOJM0qrCU7WqvbCIE6oJfsY4f69BA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", lazy=jwks_uri;id=\"https://rogue.example\";kid=\"rogue-1\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "lazy does not cover \"aauth-received-digest\";key=\"lazy\", \"content-type\""
+      }
+    },
+    {
+      "name": "two roots",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", extra=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000005;keyid=\"rogue-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, extra=:NQg0pzGf9qzDT8KfRhjNhm2mYxFCN1Hs1H15du2a341TlZ41SGfQZCG9kP2BfXk1Sz1eIPsz+Vb7XbzWeVkhCg==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", extra=jwks_uri;id=\"https://rogue.example\";kid=\"rogue-1\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "more than one outermost signature (origin, extra): there must be exactly one chain"
+      }
+    },
+    {
+      "name": "one signature covered twice",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", one=(\"signature\";key=\"origin\" \"@status\" \"content-type\" \"content-digest\");created=1800000005;keyid=\"gateway-1\", two=(\"signature\";key=\"origin\" \"@status\" \"content-type\" \"content-digest\");created=1800000005;keyid=\"cache-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, one=:+xThPmM2g40TPqv+g3u5titZT5f9y3O6X3PKNveTXhYYmrrHoq+rDFJoF/88NUl5Sno6oxXeVCgWZXNc2U+1CQ==:, two=:EQPHxx46n+qhUM1oq5vwDs7E13BkiNGpF6keetKWU9OsA/LBvfKj4m766zjVBJakVv0hiARxAX3rSvuj3d7VAw==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", one=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\", two=jwks_uri;id=\"https://cache.example\";kid=\"cache-1\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "signature origin is covered twice"
+      }
+    },
+    {
+      "name": "a cycle",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "a=(\"signature\";key=\"b\");created=1, b=(\"signature\";key=\"a\");created=1",
+          "signature": "a=:AAAA:, b=:AAAA:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "every signature is covered by another: there is a cycle"
+      }
+    },
+    {
+      "name": "an unknown signer",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "gateway is signed by https://gateway.example, whose key is not known"
+      }
+    },
+    {
+      "name": "unsigned",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "the response is not signed"
+      }
+    },
+    {
+      "name": "the outermost signature is stale",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800004005,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "gateway is not recent"
+      }
+    },
+    {
+      "name": "the outermost signature is stale but this is an audit",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800004005,
+      "maxAge": null,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "https://origin.example",
+            "issuer": null,
+            "changed": false,
+            "mod": null
+          },
+          {
+            "label": "gateway",
+            "signerId": "https://gateway.example",
+            "issuer": null,
+            "changed": true,
+            "mod": "redact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "signed in the future",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005;keyid=\"gateway-1\"",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:hydCKxrz4yqfis6vxdEBO9F6JPLFwORJUxq+1Dp585Zqr6Y0a/U/kmxijS9/nWij5VNkvGJP5j1wXtDskCQlDA==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwks_uri;id=\"https://gateway.example\";kid=\"gateway-1\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1799999805,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "gateway is signed in the future"
+      }
+    },
+    {
+      "name": "jwt: the origin signs with an agent token",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.j6EST2RTJ5CsXP0EF23N0oIQie0yhjEulx3xEWQwP1JAFsKR_sGG8rZAjzCQwJQUNwiR5CkmQOuz3PdXAh7gDQ\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "aauth:origin@agents.example",
+            "issuer": "https://agents.example",
+            "changed": false,
+            "mod": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "jwt: the token names its algorithm Ed25519",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiYWEtYWdlbnQrand0Iiwia2lkIjoicHJvdmlkZXItMSJ9.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.uCBSfb_BFqpfLLf2Kyc7WYjTvMaUXXOw_oQ4T0m2m9xFtZLkZl9jOomrPZlYij7nC5qLRVV4tB2BUZx_qqWZAQ\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "aauth:origin@agents.example",
+            "issuer": "https://agents.example",
+            "changed": false,
+            "mod": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "jwt: an origin and a gateway, both with agent tokens",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000, gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:, gateway=:ORomOJMZN115I1QzyzoRnPLoR56bbNm2/BXXZPqen+ZXgqY15c26RdH4y9zwK46amhJzuZ3yxb9knAYn18HACw==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.j6EST2RTJ5CsXP0EF23N0oIQie0yhjEulx3xEWQwP1JAFsKR_sGG8rZAjzCQwJQUNwiR5CkmQOuz3PdXAh7gDQ\", gateway=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6Z2F0ZXdheUBhZ2VudHMuZXhhbXBsZSIsImlhdCI6MTc5OTk5OTk0MCwiZXhwIjoxODAwMDAwOTAwLCJjbmYiOnsiandrIjp7ImNydiI6IkVkMjU1MTkiLCJ4IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsImt0eSI6Ik9LUCJ9fX0.QxjtejwPBCurf_V-pzrq2nqeaR-BK4KlTsvuFlKz9JQ1yC6boRNnY9hq-D9RUGfHXNMkvsG5nWXLp4aAEbhUBA\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "aauth:origin@agents.example",
+            "issuer": "https://agents.example",
+            "changed": false,
+            "mod": null
+          },
+          {
+            "label": "gateway",
+            "signerId": "aauth:gateway@agents.example",
+            "issuer": "https://agents.example",
+            "changed": true,
+            "mod": "redact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "jwt: an origin at a jwks_uri and a gateway with an agent token",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:pWwJijAiNay/wR0jjnG3UL81VcUJTvQUYy6C9y8oCJw=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000;keyid=\"origin-1\", gateway=(\"signature\";key=\"origin\" \"aauth-received-digest\";key=\"gateway\" \"content-digest\" \"content-type\" \"@status\");created=1800000005",
+          "signature": "origin=:H7IfL5tgak+qCD8JcITIGpWRzE2YwX9oeThVmFiZULeBlMjDt1MlWEEyOc3zKsTMt5RX/cOFPxY+CxpB6mn1Ag==:, gateway=:yt2OsreKlpcWGL69MykX8VAgYbd+YAz0nDDvMamZDFuiu2b3IUMxXOjaE0tW4iv1KUsJuR2Cgwh9Zucwm9tmAw==:",
+          "signature-key": "origin=jwks_uri;id=\"https://origin.example\";kid=\"origin-1\", gateway=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6Z2F0ZXdheUBhZ2VudHMuZXhhbXBsZSIsImlhdCI6MTc5OTk5OTk0MCwiZXhwIjoxODAwMDAwOTAwLCJjbmYiOnsiandrIjp7ImNydiI6IkVkMjU1MTkiLCJ4IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsImt0eSI6Ik9LUCJ9fX0.QxjtejwPBCurf_V-pzrq2nqeaR-BK4KlTsvuFlKz9JQ1yC6boRNnY9hq-D9RUGfHXNMkvsG5nWXLp4aAEbhUBA\"",
+          "aauth-received-digest": "gateway=\"sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:\";mod=redact"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "https://origin.example",
+            "issuer": null,
+            "changed": false,
+            "mod": null
+          },
+          {
+            "label": "gateway",
+            "signerId": "aauth:gateway@agents.example",
+            "issuer": "https://agents.example",
+            "changed": true,
+            "mod": "redact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "jwt: the token expired before the response was signed",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE3OTk5OTk5OTksImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.90LxyzPO6GX0kdxlMDIybBhv7b20NQHl7SQ5vyHC-TetRKpCAWDDdvCP5s4gMPseNfipYRGucgDZLG72SwVTDw\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin signed after its agent token expired"
+      }
+    },
+    {
+      "name": "jwt: the token expired since, but was good when signed",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.j6EST2RTJ5CsXP0EF23N0oIQie0yhjEulx3xEWQwP1JAFsKR_sGG8rZAjzCQwJQUNwiR5CkmQOuz3PdXAh7gDQ\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800005900,
+      "maxAge": null,
+      "expect": {
+        "ok": true,
+        "hops": [
+          {
+            "label": "origin",
+            "signerId": "aauth:origin@agents.example",
+            "issuer": "https://agents.example",
+            "changed": false,
+            "mod": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "jwt: signed before the token was issued",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxODAwMDAwNjAwLCJleHAiOjE4MDAwMDE1MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.H59z556qUDfAZFQFFTkto6tjrayhw0cez3w-OJSFiHyaQ_QjqAITzMmXNsXgh10UCKP7IrANnFUaT-V276u2Dw\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin signed before its agent token was issued"
+      }
+    },
+    {
+      "name": "jwt: signed before the token was valid",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19LCJuYmYiOjE4MDAwMDAxMDB9.X2fmKI3i-QnpKIvAN07dtHARFxHIU0sK5cDJ9C8Bmy0n_aSzDJXVdfZNy3J9CGOkZVZ9oailiDmKWVVz7gCtCQ\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin signed before its agent token was valid"
+      }
+    },
+    {
+      "name": "jwt: the token is not signed by its issuer",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.ctnNsyaTlQiP7arYh-2ruvgN2UuEeSCCiE_7xvSw19McDwednpUBHTN2_Oemb9hkXo32vEmQtoYT9CNAnyYGBQ\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's agent token is not signed by https://agents.example"
+      }
+    },
+    {
+      "name": "jwt: the issuer is not trusted",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.j6EST2RTJ5CsXP0EF23N0oIQie0yhjEulx3xEWQwP1JAFsKR_sGG8rZAjzCQwJQUNwiR5CkmQOuz3PdXAh7gDQ\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's agent token is issued by https://agents.example, whose key is not known"
+      }
+    },
+    {
+      "name": "jwt: not an agent token",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.ZE7EZsEeopf2IKo73CGZ4Qr9JudHZfw_3U6UfAiq0XPRxcoyfXRS3YE8Tx_dxZB0FOOwOkZFDLgrFEe6ltwjBg\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's token is not an agent token (typ JWT)"
+      }
+    },
+    {
+      "name": "jwt: an algorithm that is not accepted",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJub25lIiwidHlwIjoiYWEtYWdlbnQrand0Iiwia2lkIjoicHJvdmlkZXItMSJ9.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.hTgP2vAlHjVYJfRu9hyRdHyKGQh7Jru_J1NXCRpYHq-g6uJM4OPeI4QZsMRfPTJdCe3f9CCivDcgCgnBfgKGCA\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's agent token uses none, which is not accepted"
+      }
+    },
+    {
+      "name": "jwt: signed with a key the token does not bind",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:3pm5iKzBEVRPlrAeFgoXkg7QjGbp0ynxZxWCRYEVXluaUkUilAO45yFx47EO2LZpT7rhJMLJ6jsoHRZbn3pRAA==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDAsImNuZiI6eyJqd2siOnsiY3J2IjoiRWQyNTUxOSIsIngiOiJpb2pqM1hRSjhaWDlVdHN0UExwZGNzcG5DYjhkbEJJYjgzU0lBYlFQYjF3Iiwia3R5IjoiT0tQIn19fQ.j6EST2RTJ5CsXP0EF23N0oIQie0yhjEulx3xEWQwP1JAFsKR_sGG8rZAjzCQwJQUNwiR5CkmQOuz3PdXAh7gDQ\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's signature does not match what it covers"
+      }
+    },
+    {
+      "name": "jwt: the token binds no key",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE4MDAwMDA5MDB9.OU-Qa5ySL-fOZKYOYCa6uSpcLqspI91aDyXkKP3CXpeZFFGlw9-2DOdhdfLT4iY-pSlCHPkVJSjIRXzYIjJNCw\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's agent token binds no Ed25519 key"
+      }
+    },
+    {
+      "name": "jwt: the token has no expiry",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt;jwt=\"eyJhbGciOiJFZERTQSIsInR5cCI6ImFhLWFnZW50K2p3dCIsImtpZCI6InByb3ZpZGVyLTEifQ.eyJpc3MiOiJodHRwczovL2FnZW50cy5leGFtcGxlIiwic3ViIjoiYWF1dGg6b3JpZ2luQGFnZW50cy5leGFtcGxlIiwiaWF0IjoxNzk5OTk5OTQwLCJjbmYiOnsiandrIjp7ImNydiI6IkVkMjU1MTkiLCJ4IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsImt0eSI6Ik9LUCJ9fX0.1bM-hbbhF5pQ6hen-MpljR2LxIUzPl775vjkh4w1mlZhHAn3ljkVQyHsoSljsFiwkxelf18_UrdLTmTXiKmnBg\""
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's agent token has no expiry"
+      }
+    },
+    {
+      "name": "jwt: Signature-Key says jwt and carries no token",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-digest": "sha-256=:W25jyuNWtXYcgb/3ynKa3Vd7ECWa+0UQ7A+ratAH+bU=:",
+          "signature-input": "origin=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@authority\";req \"@path\";req);created=1800000000",
+          "signature": "origin=:IVhTzNzNugUBasBMhJs1JG16L9sG4BRQY0Ut1h6IS3Z4XrPFvpvtOFqH+LlO7GwNf6KHEXQJju9On4fX5tLdBg==:",
+          "signature-key": "origin=jwt"
+        },
+        "body": "{\"customer\":\"42\",\"balance\":120,\"home_address\":\"1 Example St\"}"
+      },
+      "request": {
+        "method": "GET",
+        "authority": "origin.example",
+        "path": "/customers/42",
+        "signature": null
+      },
+      "known": [
+        "https://origin.example",
+        "https://gateway.example",
+        "https://cache.example",
+        "https://rogue.example"
+      ],
+      "knownIssuers": [
+        "https://agents.example"
+      ],
+      "now": 1800000015,
+      "maxAge": 300,
+      "expect": {
+        "ok": false,
+        "reason": "origin's Signature-Key says jwt and carries no token"
+      }
+    }
+  ]
+}

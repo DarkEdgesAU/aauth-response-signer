@@ -1,0 +1,14 @@
+{
+  "source": "api/test/flowBodyCases.json (the cases whose steps are all remove)",
+  "cases": [
+    {
+      "name": "remove a key and an array element",
+      "input": "{\"a\":1,\"b\":{\"c\":2,\"d\":3},\"e\":[1,2,3]}",
+      "paths": [
+        "b.c",
+        "e.1"
+      ],
+      "expected": "{\"a\":1,\"b\":{\"d\":3},\"e\":[1,3]}"
+    }
+  ]
+}
