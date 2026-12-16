@@ -10,5 +10,5 @@ pub mod policy;
 pub mod redact;
 pub mod sign;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "wasi"))]
 mod plugin;

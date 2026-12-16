@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AAuth replay: a signed request and response, step by step</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>AAuth replay</h1>
+      <p>How requests and responses are signed as they cross the network. Keys, names and data are made up for the demonstration.</p>
+    </div>
+    <nav class="links">
+      <a href="https://github.com/DarkEdgesAU/aauth-response-signer/blob/main/replay/WALKTHROUGH.md">Walkthrough</a>
+      <a href="https://github.com/DarkEdgesAU/aauth-response-signer">Source</a>
+    </nav>
+  </header>
+  <div id="scenarios" class="tabs" role="tablist"></div>
+  <p id="intro" class="intro"></p>
+  <div id="variants" class="variants"></div>
+  <main>
+    <section class="diagram">
+      <div id="lanes" class="lanes"></div>
+      <ol id="steps"></ol>
+    </section>
+    <section class="detail">
+      <div class="controls">
+        <button id="prev">← Back</button>
+        <span id="position"></span>
+        <button id="next">Next →</button>
+      </div>
+      <div id="detail"><p class="muted">Loading the verifier…</p></div>
+    </section>
+  </main>
+</body>
+</html>
