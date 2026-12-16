@@ -15,6 +15,11 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const without = (body, field) => { const o = JSON.parse(body); delete o[field]; return JSON.stringify(o); };
 const change = (body, field, value) => JSON.stringify({ ...JSON.parse(body), [field]: value });
 
+// The bodies a step shows, each with the digest that was signed for it, if there is one.
+const sent = (title, message, body = message.body) => ({ title, body, header: 'Content-Digest', signed: message.headers['content-digest'] });
+const got = (title, body, message, by) => ({ title, body, header: `AAuth-Received-Digest (${by})`, signed: message.headers['aauth-received-digest']?.match(new RegExp(`(?:^|,\\s*)${by}="([^"]+)"`))?.[1] });
+const through = (name, by, received, message) => [got(`The ${name} received`, received, message, by), sent(`The ${name} sent`, message)];
+
 export function build(fx, run) {
   const { origin: originKey, cache, gateway, rogue } = fx.signers;
   const request = fx.answered;
@@ -52,13 +57,13 @@ export function build(fx, run) {
   const responseSteps = [
     step('resource', 'cache', 'The resource signs its answer',
       'The signature covers the status, the content type and a digest of the body. It also covers the request’s method, host, path and the request’s own signature, which ties this answer to that one request.',
-      'Response signing (not in -11)', fromOrigin),
+      'Response signing (not in -11)', fromOrigin, { bodies: [sent('The resource sent', fromOrigin)] }),
     step('cache', 'gateway', 'The cache verifies, then adds its signature',
       'The cache checks the resource’s signature first. Then it signs the resource’s signature plus the digest it received (AAuth-Received-Digest) and the digest it is sending. It changed nothing, so the two digests are equal and it declares mod=none.',
-      'Response signing (not in -11)', fromCache),
+      'Response signing (not in -11)', fromCache, { bodies: through('cache', 'cache', fromOrigin.body, fromCache) }),
     step('gateway', 'agent', 'The gateway removes the card number and signs',
       'The body is now different, so its digest is different. The gateway records the digest it received, declares mod=redact and signs the cache’s signature. The resource’s and the cache’s signatures stay as they were: they still verify over the digest that was recorded as received.',
-      'Response signing (not in -11)', fromGateway),
+      'Response signing (not in -11)', fromGateway, { bodies: through('gateway', 'gateway', fromCache.body, fromGateway) }),
   ];
 
   const flowSteps = [
@@ -104,11 +109,11 @@ export function build(fx, run) {
     ...responseSteps,
     step('agent', 'agent', 'The agent verifies the whole chain',
       'Starting from the outermost signature, the agent checks the gateway, then the cache, then the resource, rebuilding what each one signed. Change anything below and it is verified again as you type.',
-      'Response signing (not in -11)', fromGateway, { verdict: verify(fromGateway), editable: true }),
+      'Response signing (not in -11)', fromGateway, { verdict: verify(fromGateway), editable: true, bodies: [got('1. The resource sent', fromOrigin.body, fromGateway, 'cache'), got('2. The cache sent', fromCache.body, fromGateway, 'gateway'), sent('3. The gateway sent, and the agent has', fromGateway)] }),
   ];
 
   const check = (title, explain, response, extra = {}, more = {}) => step('agent', 'agent', title, explain, 'Response signing (not in -11)', response, { verdict: verify(response, extra), editable: true, request: extra.request ?? request, keys: extra.keys ?? trust, ...more });
-  const decision = (title, explain, response, received, grants) => step('agent', 'agent', title, explain, 'Response signing (not in -11)', response, { verdict: { kind: 'policy', ...policy(response, received, grants) }, received, grants });
+  const decision = (title, explain, response, received, grants) => step('agent', 'agent', title, explain, 'Response signing (not in -11)', response, { verdict: { kind: 'policy', ...policy(response, received, grants) }, grants, handed: true, bodies: through('gateway', 'gateway', received, response) });
 
   const rewritten = forward(fromCache, gateway, 'redact', change(fromCache.body, 'total', '0.00'));
   const redaction = {
@@ -118,8 +123,8 @@ export function build(fx, run) {
       { id: 'permitted', title: 'Allowed', expect: 'permit', steps: [...responseSteps, decision('Policy: the gateway may remove /card', 'The agent has the body the gateway received, checks it against the digest the gateway signed for, works out which fields changed and compares them with what the gateway is granted.', fromGateway, fromCache.body, grant('gateway-1', ['/card']))] },
       { id: 'not-granted', title: 'Valid signature, no permission', expect: 'refuse', steps: [...responseSteps, decision('Policy: the gateway may only remove /currency', 'The same response. Every signature is good, and the answer is still no.', fromGateway, fromCache.body, grant('gateway-1', ['/currency']))] },
       { id: 'rewrite', title: 'A rewrite called a redaction', expect: 'refuse', steps: [responseSteps[0], responseSteps[1],
-        step('gateway', 'agent', 'The gateway changes the total and declares mod=redact', 'The gateway picks its own label for what it did, and it signs correctly. The chain will verify.', 'Response signing (not in -11)', rewritten),
-        check('The chain verifies', 'Nothing is wrong with the signatures. The gateway really did send this.', rewritten),
+        step('gateway', 'agent', 'The gateway changes the total and declares mod=redact', 'The gateway picks its own label for what it did, and it signs correctly. The chain will verify.', 'Response signing (not in -11)', rewritten, { bodies: through('gateway', 'gateway', fromCache.body, rewritten) }),
+        check('The chain verifies', 'Nothing is wrong with the signatures. The gateway really did send this.', rewritten, {}, { bodies: through('gateway', 'gateway', fromCache.body, rewritten) }),
         decision('Policy catches it', 'Comparing the two bodies shows /total changed, whatever the gateway called it.', rewritten, fromCache.body, grant('gateway-1', ['/card'])),
       ] },
     ],
@@ -134,8 +139,8 @@ export function build(fx, run) {
     const { response, verdict } = fieldsCheck(body);
     return { id, title, expect, steps: [
       step('resource', 'agent', 'Signed field by field, with the card number hidden on the way',
-        'Instead of one digest of the body, the resource signs one salted digest per field and marks which fields may be hidden. The gateway drops the card number and its salt, and signs AAuth-Hidden to say so.', 'Response signing (not in -11)', fx.fields),
-      step('agent', 'agent', title, explain, 'Response signing (not in -11)', response, { verdict, editable: 'fields', keys: fieldsKeys }),
+        'Instead of one digest of the body, the resource signs one salted digest per field and marks which fields may be hidden. The gateway drops the card number and its salt, and signs AAuth-Hidden to say so.', 'Response signing (not in -11)', fx.fields, { bodies: [{ title: 'The resource signed', body: fromOrigin.body }, { title: 'The gateway sent', body: fx.fields.body }] }),
+      step('agent', 'agent', title, explain, 'Response signing (not in -11)', response, { verdict, editable: 'fields', keys: fieldsKeys, bodies: [{ title: 'The resource signed', body: fromOrigin.body }, { title: 'The agent received', body }] }),
     ] };
   };
   const fields = {
@@ -162,23 +167,24 @@ export function build(fx, run) {
     id: 'attacks', title: 'Attacks',
     intro: 'Each of these starts from the same good response. See which check stops it, and one case that nothing stops.',
     variants: [
-      { id: 'tampered', title: 'Body changed in transit', expect: 'the body does not match its content-digest', steps: [check('Someone changes the total after the gateway signed', 'They have no key, so they cannot sign for the new body.', tampered)] },
-      { id: 'rogue', title: 'Unknown signer', expect: "rogue is signed by https://rogue.example, whose key is not known", steps: [check('A proxy nobody trusts adds a layer', 'Its signature is perfectly well formed. The agent has no reason to accept its key, so the chain fails closed.', fromRogue)] },
-      { id: 'stripped', title: 'A layer is stripped', expect: 'gateway covers a signature (cache) that is not on the response', steps: [check('The cache’s signature is removed', 'The gateway signed over the cache’s signature, so the cache cannot be quietly taken out of the middle.', stripped)] },
-      { id: 'replayed', title: 'Replayed to another request', expect: "origin's signature does not match what it covers", steps: [check('Yesterday’s answer, served for a new request', 'Same method, same URL, a genuine response. But the resource signed over the first request’s signature, and this request has a different one.', fromGateway, { request: fx.otherRequest })] },
+      { id: 'tampered', title: 'Body changed in transit', expect: 'the body does not match its content-digest', steps: [check('Someone changes the total after the gateway signed', 'They have no key, so they cannot sign for the new body.', tampered, {}, { bodies: [sent('The gateway sent', fromGateway), sent('The agent received', fromGateway, tampered.body)] })] },
+      { id: 'rogue', title: 'Unknown signer', expect: "rogue is signed by https://rogue.example, whose key is not known", steps: [check('A proxy nobody trusts adds a layer', 'Its signature is perfectly well formed. The agent has no reason to accept its key, so the chain fails closed.', fromRogue, {}, { bodies: through('rogue proxy', 'rogue', fromCache.body, fromRogue) })] },
+      { id: 'stripped', title: 'A layer is stripped', expect: 'gateway covers a signature (cache) that is not on the response', steps: [check('The cache’s signature is removed', 'The gateway signed over the cache’s signature, so the cache cannot be quietly taken out of the middle.', stripped, {}, { bodies: through('gateway', 'gateway', fromCache.body, stripped) })] },
+      { id: 'replayed', title: 'Replayed to another request', expect: "origin's signature does not match what it covers", steps: [check('Yesterday’s answer, served for a new request', 'Same method, same URL, a genuine response. But the resource signed over the first request’s signature, and this request has a different one.', fromGateway, { request: fx.otherRequest }, { bodies: through('gateway', 'gateway', fromCache.body, fromGateway) })] },
       { id: 'outermost', title: 'What this does not catch', expect: 'ok', steps: [
-        step('gateway', 'agent', 'A gateway that changed nothing signs', 'This time the gateway passes the body through and declares mod=none.', 'Response signing (not in -11)', untouchedByGateway, { verdict: verify(untouchedByGateway) }),
-        check('The gateway’s layer is removed, and it still verifies', 'Taking off the outermost layer leaves exactly what the cache sent, which is a valid response. If an agent needs to know that a particular proxy was on the path, it has to require that proxy’s signature. The chain alone does not say.', fromCache),
+        step('gateway', 'agent', 'A gateway that changed nothing signs', 'This time the gateway passes the body through and declares mod=none.', 'Response signing (not in -11)', untouchedByGateway, { verdict: verify(untouchedByGateway), bodies: through('gateway', 'gateway', fromCache.body, untouchedByGateway) }),
+        check('The gateway’s layer is removed, and it still verifies', 'Taking off the outermost layer leaves exactly what the cache sent, which is a valid response. If an agent needs to know that a particular proxy was on the path, it has to require that proxy’s signature. The chain alone does not say.', fromCache, {}, { bodies: through('cache', 'cache', fromOrigin.body, fromCache) }),
       ] },
     ],
   };
 
   const old = fx.originBeforeRotation;
+  const bodies = [sent('The resource sent, in November', old)];
   const rotated = (id, title, expect, explain, record) => {
-    if (!record) return { id, title, expect, steps: [check(title, explain, old)] };
+    if (!record) return { id, title, expect, steps: [check(title, explain, old, {}, { bodies })] };
     const found = run({ op: 'resolve_key', kid: record.kid, record });
-    if (!found.ok) return { id, title, expect, steps: [step('agent', 'agent', title, explain, 'Response signing (not in -11)', old, { verdict: { kind: 'key', ...found }, record })] };
-    return { id, title, expect, steps: [check(title, explain, old, { keys: [...trust, { id: originKey.id, kid: record.kid, x: found.x }] }, { record })] };
+    if (!found.ok) return { id, title, expect, steps: [step('agent', 'agent', title, explain, 'Response signing (not in -11)', old, { verdict: { kind: 'key', ...found }, record, bodies })] };
+    return { id, title, expect, steps: [check(title, explain, old, { keys: [...trust, { id: originKey.id, kid: record.kid, x: found.x }] }, { record, bodies })] };
   };
   const rotation = {
     id: 'rotation', title: 'Key rotation',

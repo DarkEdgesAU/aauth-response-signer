@@ -78,3 +78,16 @@ summary code { font-family: var(--mono); }
   .detail { position: static; max-height: none; order: -1; }
   header { flex-direction: column; }
 }
+
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 10px; }
+.compare h4 { font-size: 13px; margin: 0 0 4px; font-weight: 600; }
+.compare pre { padding: 8px 0; }
+.compare .line { display: block; padding: 0 10px; white-space: pre-wrap; min-height: 1.5em; }
+.compare .line.received { background: var(--bad-soft); color: var(--bad); }
+.compare .line.sent { background: var(--ok-soft); color: var(--ok); }
+.compare .line.gone { color: var(--muted); font-style: italic; outline: 1px dashed var(--line); outline-offset: -1px; }
+.hash { font-size: 12px; margin: 6px 0 0; overflow-wrap: anywhere; }
+.hash code { font-family: var(--mono); font-size: 11px; }
+.hash.match { color: var(--ok); }
+.hash.mismatch { color: var(--bad); }
+.note { font-size: 13px; margin: 10px 0 0; }

@@ -45,6 +45,40 @@ function bases(message, request) {
   });
 }
 
+// The bodies at a step, side by side in the order they existed, with what differs marked. A body that has a signed digest is hashed here
+// and held against it.
+function bodiesOf(step) {
+  const bodies = step.bodies ?? [{ title: step.message.method ? 'The request body' : 'The response body', body: step.message.body }];
+  if (bodies.length === 1 && !bodies[0].body) return [el('h3', {}, 'Body'), el('p', { class: 'muted none' }, 'This message has no body.')];
+  const parsed = bodies.map((b) => JSON.parse(b.body));
+  const names = [...new Set(parsed.flatMap(Object.keys))];
+  const same = (a, b, name) => name in a && name in b && JSON.stringify(a[name]) === JSON.stringify(b[name]);
+  const columns = bodies.map((b, i) => {
+    const mine = parsed[i], before = parsed[i - 1], after = parsed[i + 1];
+    const pre = el('pre', {}, el('span', { class: 'line' }, '{'));
+    for (const name of names) {
+      if (!(name in mine)) { pre.append(el('span', { class: 'line gone' }, `  (no "${name}")`)); continue; }
+      const mark = before && !same(before, mine, name) ? ' sent' : after && !same(mine, after, name) ? ' received' : '';
+      pre.append(el('span', { class: `line${mark}` }, `  ${JSON.stringify(name)}: ${JSON.stringify(mine[name])}`));
+    }
+    pre.append(el('span', { class: 'line' }, '}'));
+    const column = el('div', {}, el('h4', {}, b.title), pre);
+    if (b.header) {
+      const check = el('p', { class: 'hash muted' }, 'Hashing…');
+      column.append(check);
+      crypto.subtle.digest('SHA-256', new TextEncoder().encode(b.body)).then((bytes) => {
+        const actual = `sha-256=:${btoa(String.fromCharCode(...new Uint8Array(bytes)))}:`;
+        check.className = actual === b.signed ? 'hash match' : 'hash mismatch';
+        check.replaceChildren(el('code', {}, actual), el('br'), actual === b.signed ? `✓ same as the signed ${b.header}` : `✗ the signed ${b.header} says ${b.signed}`);
+      });
+    }
+    return column;
+  });
+  const parts = [el('h3', {}, bodies.length > 1 ? 'The bodies' : 'Body'), el('div', { class: 'compare' }, columns)];
+  if (step.handed) parts.push(el('p', { class: 'note muted' }, 'The response itself only carries the body on the right, and the digest of the one on the left. In this replay the agent is handed the left-hand body; in practice it has to get it from somewhere, such as the cache or an audit log.'));
+  return parts;
+}
+
 function verdictBox(verdict) {
   const bad = !verdict.ok || (verdict.kind === 'policy' && verdict.decision !== 'permit');
   const box = el('div', { class: bad ? 'verdict bad' : 'verdict', 'aria-live': 'polite' });
@@ -144,7 +178,8 @@ function render() {
   const parts = [el('h2', {}, step.title), el('span', { class: 'section' }, step.section), el('p', {}, step.explain)];
   if (step.consent) parts.push(consent(step));
   if (step.record) parts.push(el('h3', {}, 'What the agent stored'), el('pre', {}, JSON.stringify(step.record, null, 2)));
-  if (step.grants) parts.push(el('h3', {}, 'The agent’s policy'), el('pre', {}, JSON.stringify(step.grants, null, 2)), el('h3', {}, 'The body the gateway received'), el('pre', {}, step.received));
+  if (step.message) parts.push(...bodiesOf(step));
+  if (step.grants) parts.push(el('h3', {}, 'The agent’s policy'), el('pre', {}, JSON.stringify(step.grants, null, 2)));
   if (step.editable) parts.push(...editor(step));
   else if (step.verdict) parts.push(verdictBox(step.verdict));
   if (step.message) {
