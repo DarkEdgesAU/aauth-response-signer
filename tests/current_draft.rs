@@ -43,8 +43,20 @@ fn bound_response(request_signature: &str) -> HashMap<String, String> {
 }
 
 fn check(headers: &HashMap<String, String>, method: &str, uri: &str, request: &(String, String)) -> Result<Chain, String> {
-    let request = Request { method, authority: "", path: "", signature: None, target_uri: Some(uri), signed: Some(SignedRequest { signature_input: &request.0, signature: &request.1, keys: &known }) };
+    check_with_body(headers, method, uri, request, None, b"")
+}
+
+/// As `check`, for a request that arrived with `body` and the content-digest header `digest`.
+fn check_with_body(headers: &HashMap<String, String>, method: &str, uri: &str, request: &(String, String), digest: Option<&str>, body: &[u8]) -> Result<Chain, String> {
+    let request = Request { method, authority: "", path: "", signature: None, target_uri: Some(uri), signed: Some(SignedRequest { signature_input: &request.0, signature: &request.1, content_digest: digest, body, keys: &known }) };
     verify_chain_with(&Response { status: 200, headers, body: BODY.as_bytes() }, &request, &|_, _| None, &|_, _| None, &known, 100, None)
+}
+
+/// A POST of `body` to `uri`, signed by the agent over its method, URI and content-digest.
+fn signed_post(uri: &str, body: &[u8]) -> (String, String) {
+    let params = r#"("@method" "@target-uri" "content-digest");created=5;keyid="agent-key""#;
+    let base = format!("\"@method\": POST\n\"@target-uri\": {uri}\n\"content-digest\": {}\n\"@signature-params\": {params}", content_digest(body));
+    (format!("req={params}"), format!("req={}", sign(3, &base)))
 }
 
 #[test]
@@ -76,6 +88,34 @@ fn a_request_signature_that_does_not_cover_the_url_is_not_enough() {
     let params = r#"("@method");created=5;keyid="agent-key""#;
     let request = (format!("req={params}"), format!("req={}", sign(3, &format!("\"@method\": GET\n\"@signature-params\": {params}"))));
     assert_eq!(check(&bound_response(&request.1), "GET", URI, &request).unwrap_err(), "the request's signature does not cover its method and target");
+}
+
+#[test]
+fn a_request_with_a_body_verifies_when_its_signature_covers_the_body() {
+    let body = br#"{"amount":"12.00"}"#;
+    let request = signed_post(URI, body);
+    assert!(check_with_body(&bound_response(&request.1), "POST", URI, &request, Some(&content_digest(body)), body).is_ok());
+}
+
+#[test]
+fn copying_the_request_signature_onto_another_body_is_caught() {
+    let (signed, other) = (br#"{"amount":"12.00"}"#, br#"{"amount":"126.00"}"#);
+    let request = signed_post(URI, signed);
+    assert_eq!(check_with_body(&bound_response(&request.1), "POST", URI, &request, Some(&content_digest(other)), other).unwrap_err(), "the request's signature does not match this request");
+}
+
+#[test]
+fn a_request_body_that_does_not_match_its_content_digest_is_refused() {
+    let (signed, other) = (br#"{"amount":"12.00"}"#, br#"{"amount":"126.00"}"#);
+    let request = signed_post(URI, signed);
+    assert_eq!(check_with_body(&bound_response(&request.1), "POST", URI, &request, Some(&content_digest(signed)), other).unwrap_err(), "the request's content-digest does not match its body");
+}
+
+#[test]
+fn a_request_signature_that_does_not_cover_the_body_is_not_enough() {
+    let body = br#"{"amount":"12.00"}"#;
+    let request = signed_get(URI, 5);
+    assert_eq!(check_with_body(&bound_response(&request.1), "GET", URI, &request, Some(&content_digest(body)), body).unwrap_err(), "the request's signature does not cover its content-digest");
 }
 
 #[test]
@@ -151,7 +191,14 @@ fn an_added_field_is_refused() {
 
 #[test]
 fn a_field_named_twice_is_refused() {
-    assert_eq!(refused(&["/card"], r#"{"order":"42","total":"0.00","total":"126.00"}"#), because("body_ambiguous", &[]));
+    assert_eq!(refused(&["/card"], r#"{"order":"42","total":"0.00","total":"126.00"}"#), because("duplicate_member_name", &["/total"]));
+}
+
+#[test]
+fn a_name_repeated_below_the_top_level_is_found_by_its_pointer() {
+    assert_eq!(fields_profile::duplicate_members(br#"{"a":{"b":1,"b":2},"c":[{"d":1},{"x/y":1,"x/y":2}],"e":{"f":1}}"#).unwrap(), vec!["/a/b", "/c/1/x~1y"]);
+    assert_eq!(fields_profile::duplicate_members(br#"{"a":1,"a":{"b":1,"b":2},"a":3}"#).unwrap(), vec!["/a", "/a/b"]);
+    assert!(fields_profile::duplicate_members(br#"{"total":126.00,"items":[1,2]}"#).unwrap().is_empty());
 }
 
 #[test]

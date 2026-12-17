@@ -44,6 +44,10 @@ fn code(headers: &HashMap<String, String>, why: &str) -> String {
     if has(&["recorded no received digest", "has no AAuth-Received-Digest entry"]) { return "missing_received_digest".into(); }
     if has(&["does not end at the resource"]) { return "chain_does_not_end_at_the_resource".into(); }
     if has(&["has no Signature-Key"]) { return "unknown_key".into(); }
+    // The request's own signature (section 3; 14a, 14b).
+    if has(&["the request's content-digest does not match its body"]) { return "request_content_digest_mismatch".into(); }
+    if has(&["the request's signature does not cover"]) { return "request_signature_incomplete".into(); }
+    if why.starts_with("the request's ") || why.starts_with("the request has ") || why.starts_with("the request is signed by ") { return "request_signature_invalid".into(); }
     if let Some(label) = why.strip_suffix("'s signature does not match what it covers") {
         let inputs = parse_dictionary(&headers["signature-input"]).unwrap();
         let covered = inputs.iter().any(|m| m.items.iter().any(|i| i.value == Bare::Str("signature".into()) && param(&i.params, "req").is_none() && param(&i.params, "key") == Some(&Bare::Str(label.into()))));
@@ -117,8 +121,9 @@ fn run(fixture: &Value, jwks: &Value, logs: &[key_log::Log], off: key_log::Off) 
     let source = stored.as_ref().map(|(_, source)| source.code());
     let keys = |kid: &str| published(jwks, kid).or_else(|| stored.as_ref().filter(|(key, _)| key.id == kid).map(|(key, _)| KnownKey { id: key.id.clone(), public: key.public, resource: key.resource }));
     let agent = |kid: &str| published(jwks, kid);
+    let request_body = fixture["request"]["body_b64"].as_str().map(|b| B64.decode(b).unwrap()).unwrap_or_default();
     let signed = match (request_headers.get("signature-input"), request_headers.get("signature")) {
-        (Some(input), Some(signature)) => Some(SignedRequest { signature_input: input, signature, keys: &agent }),
+        (Some(input), Some(signature)) => Some(SignedRequest { signature_input: input, signature, content_digest: request_headers.get("content-digest").map(String::as_str), body: &request_body, keys: &agent }),
         _ => None,
     };
     let request = Request { method: text(&fixture["request"]["method"]), authority: "", path: "", signature: None, target_uri: fixture["request"]["target_uri"].as_str(), signed };
