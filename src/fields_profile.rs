@@ -6,7 +6,7 @@
 //! JSON object are supported.
 use crate::chain::{self, Chain, KeyidKeys, Profile, Request, Response};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -30,36 +30,54 @@ fn refuse<T>(reason: impl Into<String>, mut fields: Vec<String>) -> Result<T, Re
     Err(Refused { reason: reason.into(), fields })
 }
 
-/// Fails on an object that names a key twice, at any depth. The body is not covered by a digest here, and parsers disagree about which
-/// of two values wins, so a second `"total"` could show one reader the signed value and another reader something else.
-struct NoDuplicates;
+/// The JSON pointers of member names that occur more than once in one object, at any depth, sorted and each once. The body is not
+/// covered by a digest here, and parsers disagree about which of two values wins, so a second `"total"` could show one reader the signed
+/// value and another reader something else. `Err` when the body is not JSON at all.
+pub fn duplicate_members(body: &[u8]) -> Result<Vec<String>, serde_json::Error> {
+    let mut found = Vec::new();
+    let mut de = serde_json::Deserializer::from_slice(body);
+    Walk { path: String::new(), found: &mut found }.deserialize(&mut de)?;
+    de.end()?;
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
 
-impl<'de> Deserialize<'de> for NoDuplicates {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            type Value = NoDuplicates;
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("JSON") }
-            fn visit_bool<E>(self, _: bool) -> Result<NoDuplicates, E> { Ok(NoDuplicates) }
-            fn visit_i64<E>(self, _: i64) -> Result<NoDuplicates, E> { Ok(NoDuplicates) }
-            fn visit_u64<E>(self, _: u64) -> Result<NoDuplicates, E> { Ok(NoDuplicates) }
-            fn visit_f64<E>(self, _: f64) -> Result<NoDuplicates, E> { Ok(NoDuplicates) }
-            fn visit_str<E>(self, _: &str) -> Result<NoDuplicates, E> { Ok(NoDuplicates) }
-            fn visit_unit<E>(self) -> Result<NoDuplicates, E> { Ok(NoDuplicates) }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<NoDuplicates, A::Error> {
-                while seq.next_element::<NoDuplicates>()?.is_some() {}
-                Ok(NoDuplicates)
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<NoDuplicates, A::Error> {
-                let mut seen = HashSet::new();
-                while let Some(key) = map.next_key::<String>()? {
-                    if !seen.insert(key) { return Err(A::Error::custom("duplicate key")); }
-                    map.next_value::<NoDuplicates>()?;
-                }
-                Ok(NoDuplicates)
-            }
+fn pointer(key: &str) -> String { format!("/{}", key.replace('~', "~0").replace('/', "~1")) }
+
+/// One value of the body, at `path`. Adds to `found` the pointer of each member name its objects repeat, and walks into every value.
+struct Walk<'f> {
+    path: String,
+    found: &'f mut Vec<String>,
+}
+
+impl<'de, 'f> DeserializeSeed<'de> for Walk<'f> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> { d.deserialize_any(self) }
+}
+
+impl<'de, 'f> Visitor<'de> for Walk<'f> {
+    type Value = ();
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("JSON") }
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> { Ok(()) }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> { Ok(()) }
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> { Ok(()) }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> { Ok(()) }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> { Ok(()) }
+    fn visit_unit<E>(self) -> Result<(), E> { Ok(()) }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        let mut index = 0usize;
+        while seq.next_element_seed(Walk { path: format!("{}/{index}", self.path), found: &mut *self.found })?.is_some() { index += 1; }
+        Ok(())
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let mut seen = HashSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let path = format!("{}{}", self.path, pointer(&key));
+            if !seen.insert(key) { self.found.push(path.clone()); }
+            map.next_value_seed(Walk { path, found: &mut *self.found })?;
         }
-        d.deserialize_any(V)
+        Ok(())
     }
 }
 
@@ -81,9 +99,14 @@ pub fn verify(response: &Response, request: &Request, keys: KeyidKeys, now: i64,
     } else {
         vec![]
     };
-    if serde_json::from_slice::<NoDuplicates>(response.body).is_err() { return refuse("body_ambiguous", vec![]); }
+    // Before any digest is compared: which value a repeated name has depends on the parser.
+    match duplicate_members(response.body) {
+        Ok(repeated) if !repeated.is_empty() => return refuse("duplicate_member_name", repeated),
+        Ok(_) => {}
+        Err(_) => return refuse("body_not_an_object", vec![]),
+    }
     let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(response.body) else { return refuse("body_not_an_object", vec![]) };
-    let body: Vec<(String, Value)> = body.into_iter().map(|(k, v)| (format!("/{}", k.replace('~', "~0").replace('/', "~1")), v)).collect();
+    let body: Vec<(String, Value)> = body.into_iter().map(|(k, v)| (pointer(&k), v)).collect();
 
     let unsigned: Vec<String> = body.iter().filter(|(p, _)| !digests.contains_key(p)).map(|(p, _)| p.clone()).collect();
     if !unsigned.is_empty() { return refuse("field_not_signed", unsigned); }

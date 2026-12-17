@@ -22,10 +22,15 @@ pub struct Request<'a> {
     pub signed: Option<SignedRequest<'a>>,
 }
 
-/// A signed request: its `signature-input` and `signature` headers, and the keys its signature may be checked with.
+/// A signed request: its `signature-input` and `signature` headers, its `content-digest` header and body, and the keys its signature may
+/// be checked with.
 pub struct SignedRequest<'a> {
     pub signature_input: &'a str,
     pub signature: &'a str,
+    /// The request's `content-digest` header, if it has one.
+    pub content_digest: Option<&'a str>,
+    /// The request's body; empty when it has none.
+    pub body: &'a [u8],
     pub keys: KeyidKeys<'a>,
 }
 
@@ -93,8 +98,11 @@ const ORIGIN_COMPONENTS: [&str; 3] = ["@status", "content-type", "content-digest
 const FIELD_ORIGIN_COMPONENTS: [&str; 3] = ["@status", "content-type", "aauth-field-digests"];
 
 /// Checks that the request's signature `label` is a valid signature of this request. A response that covers only the signature's value
-/// says nothing about the method or the URI, so without this the signature could be copied onto any other request.
+/// says nothing about the method, the URI or the body, so without this the signature could be copied onto any other request. A request
+/// with a body must carry a content-digest of that body, and its signature must cover it.
 fn check_request_signature(label: &str, request: &Request, signed: &SignedRequest) -> Result<(), String> {
+    let has_body = !signed.body.is_empty();
+    if has_body && signed.content_digest.map(str::trim) != Some(content_digest(signed.body).as_str()) { return Err("the request's content-digest does not match its body".into()); }
     let inputs = parse_dictionary(signed.signature_input).map_err(|e| format!("the request's signature-input cannot be read ({e})"))?;
     let signatures = parse_dictionary(signed.signature).map_err(|e| format!("the request's signature cannot be read ({e})"))?;
     let (Some(input), Some(signature)) = (inputs.iter().find(|m| m.label == label), signatures.iter().find(|m| m.label == label)) else { return Err(format!("the request has no signature called {label}")) };
@@ -107,6 +115,7 @@ fn check_request_signature(label: &str, request: &Request, signed: &SignedReques
             ("@authority", true) => request.authority.to_lowercase(),
             ("@path", true) => request.path.to_string(),
             ("@target-uri", true) => request.target_uri.ok_or("the request's target URI is not known")?.to_string(),
+            ("content-digest", true) => signed.content_digest.ok_or("the request's signature covers content-digest, and the request has none")?.trim().to_string(),
             _ => return Err(format!("the request's signature covers {}, which cannot be checked here", id.name)),
         };
         lines.push(format!("{}: {value}", id.text()));
@@ -114,6 +123,7 @@ fn check_request_signature(label: &str, request: &Request, signed: &SignedReques
     }
     let has = |name: &str| names.iter().any(|n| n == name);
     if !(has("@method") && (has("@target-uri") || (has("@authority") && has("@path")))) { return Err("the request's signature does not cover its method and target".into()); }
+    if has_body && !has("content-digest") { return Err("the request's signature does not cover its content-digest".into()); }
     lines.push(format!("\"@signature-params\": {}", input.raw));
     let Some(Bare::Str(kid)) = param(&input.params, "keyid") else { return Err("the request's signature names no key".into()) };
     let Some(found) = (signed.keys)(kid) else { return Err(format!("the request is signed by {kid}, whose key is not known")) };
