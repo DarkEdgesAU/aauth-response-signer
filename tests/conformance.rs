@@ -3,7 +3,7 @@
 //! it this test does nothing. Run it with `node conformance.mjs <folder>`.
 use base64::{engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL}, Engine};
 use response_signer::chain::{verify_chain_with, KnownKey, Request, Response, SignedRequest};
-use response_signer::{fields_profile, key_record};
+use response_signer::{fields_profile, key_log, key_record};
 use response_signer::fields::{param, parse_dictionary, Bare};
 use response_signer::policy::{assess, assess_hidden, Assessment, Grant};
 use serde_json::{json, Value};
@@ -77,7 +77,23 @@ fn grants_of(fixture: &Value) -> Vec<Grant> {
 }
 
 /// Every finding for one case, in the shape expected.json uses.
-fn run(fixture: &Value, jwks: &Value) -> Value {
+/// The logs whose tree heads are trusted (logs.json, from 13e), as `key_log` takes them.
+fn logs_of(logs: &Value) -> Vec<key_log::Log> {
+    logs["logs"].as_array().into_iter().flatten().map(|l| key_log::Log {
+        id: text(&l["log_id"]).to_string(),
+        public: B64URL.decode(text(&l["jwk"]["x"])).unwrap().try_into().unwrap(),
+    }).collect()
+}
+
+/// The created time of the response signature made with `kid`.
+fn created_by(headers: &HashMap<String, String>, kid: &str) -> Option<i64> {
+    parse_dictionary(headers.get("signature-input")?).ok()?.iter()
+        .find(|m| param(&m.params, "keyid") == Some(&Bare::Str(kid.into())))
+        .and_then(|m| match param(&m.params, "created") { Some(Bare::Int(t)) => Some(*t), _ => None })
+}
+
+
+fn run(fixture: &Value, jwks: &Value, logs: &[key_log::Log], off: key_log::Off) -> Value {
     let headers = headers_of(&fixture["response"]);
     let request_headers = headers_of(&fixture["request"]);
     let body = B64.decode(text(&fixture["response"]["body_b64"])).unwrap();
@@ -87,7 +103,13 @@ fn run(fixture: &Value, jwks: &Value) -> Value {
     let record = &fixture["key_record"];
     let mut stored = None;
     if let Some(kid) = record["kid"].as_str().filter(|kid| published(jwks, kid).is_none()) {
-        match key_record::resolve(kid, record) {
+        let found = if record.get("log_receipt").is_some() && record.get("jwk").is_none() {
+            let created = created_by(&headers, kid).unwrap_or(i64::MAX);
+            key_log::resolve(kid, record, &fixture["log_audit"], created, logs, off).map(|key| (key, key_record::Source::TransparencyLog))
+        } else {
+            key_record::resolve(kid, record)
+        };
+        match found {
             Ok(found) => stored = Some(found),
             Err(reason) => return json!({ "verified": false, "reason": reason }),
         }
@@ -143,6 +165,8 @@ fn the_shared_aauth_response_signing_cases() {
     let dir = Path::new(&dir);
     let read = |path: &Path| -> Value { serde_json::from_slice(&fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap() };
     let (expected, jwks) = (read(&dir.join("expected.json")), read(&dir.join("keys.json")));
+    // logs.json came with the transparency-log cases (13e-13i); an older folder has none.
+    let logs = if dir.join("logs.json").exists() { logs_of(&read(&dir.join("logs.json"))) } else { Vec::new() };
     let mut results: Vec<(String, Option<String>)> = Vec::new();
     let mut report = |name: &str, got: &Value, want: &Value| {
         let ok = got == want;
@@ -151,7 +175,7 @@ fn the_shared_aauth_response_signing_cases() {
     };
     for (name, want) in expected.as_object().unwrap() {
         let fixture = read(&dir.join("fixtures").join(format!("{name}.json")));
-        let found = run(&fixture, &jwks);
+        let found = run(&fixture, &jwks, &logs, key_log::Off::default());
         // A case with several findings (the signatures, then the policy) is reported as one result for each.
         let parts: Vec<&String> = want.as_object().unwrap().keys().filter(|k| ["signature_chain", "field_digests", "policy"].contains(&k.as_str())).collect();
         if parts.is_empty() { report(name, &found, want); continue; }
@@ -161,4 +185,24 @@ fn the_shared_aauth_response_signing_cases() {
     if let Ok(path) = std::env::var("AAUTH_JUNIT") { fs::write(&path, junit(&results)).unwrap_or_else(|e| panic!("{path}: {e}")); }
     println!("\n{} of {total} results as expected", total - failed);
     assert_eq!(failed, 0, "{failed} of {total} results differ from expected.json");
+}
+
+/// Negative controls for the transparency-log cases, as in the suite's controls.json: each failing case verifies with its one rule
+/// off, or with 13e's receipt put back, so each fails on its own rule.
+#[test]
+fn the_transparency_log_cases_each_fail_on_their_own_rule() {
+    let Ok(dir) = std::env::var("AAUTH_FIXTURES") else { return };
+    let dir = Path::new(&dir);
+    if !dir.join("logs.json").exists() { println!("no logs.json: the transparency-log cases were not run"); return; }
+    let read = |path: &Path| -> Value { serde_json::from_slice(&fs::read(path).unwrap()).unwrap() };
+    let case = |name: &str| read(&dir.join("fixtures").join(format!("{name}.json")));
+    let (jwks, logs) = (read(&dir.join("keys.json")), logs_of(&read(&dir.join("logs.json"))));
+    let verified = json!({ "verified": true, "chain": ["res"], "key_source": "transparency_log" });
+    let off = key_log::Off::default();
+    let mut swapped = case("13f-transparency-log-key-not-in-logged-set");
+    swapped["key_record"] = case("13e-transparency-log-receipt-verifies")["key_record"].clone();
+    assert_eq!(run(&swapped, &jwks, &logs, off), verified, "13f with 13e's receipt");
+    assert_eq!(run(&case("13g-transparency-log-key-logged-after-signature"), &jwks, &logs, key_log::Off { logged_before_signature: true, ..off }), verified, "13g");
+    assert_eq!(run(&case("13h-transparency-log-consistency-proof-fails"), &jwks, &logs, key_log::Off { consistency: true, ..off }), verified, "13h");
+    assert_eq!(run(&case("13i-transparency-log-receipt-invalid"), &jwks, &logs, key_log::Off { receipt: true, ..off }), verified, "13i");
 }

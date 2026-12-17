@@ -19,6 +19,7 @@ through two proxies, with this library running in the browser. There is a writte
 | [`src/chain.rs`](src/chain.rs) | Verifies a response's signature chain back to the origin |
 | [`src/fields_profile.rs`](src/fields_profile.rs) | Verifies a response signed with salted per-field digests, where a proxy may hide fields |
 | [`src/key_record.rs`](src/key_record.rs) | Finds the key for an old signature from what the agent stored, after the resource has rotated it out |
+| [`src/key_log.rs`](src/key_log.rs) | Finds that key from a receipt out of a transparency log of the resource's key sets, checking inclusion and consistency proofs (RFC 9162) |
 | [`src/sign.rs`](src/sign.rs) | Adds an intermediary's signature layer, with `AAuth-Received-Digest` |
 | [`src/policy.rs`](src/policy.rs) | Section 7: may this signer make this change, to these fields? |
 | [`src/redact.rs`](src/redact.rs) | Removes configured fields from a JSON body |
