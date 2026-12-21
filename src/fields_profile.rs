@@ -17,6 +17,8 @@ pub struct Verified {
     pub chain: Chain,
     /// JSON pointers of the fields a re-signer hid, each declared by it and marked hideable by the resource.
     pub hidden: Vec<String>,
+    /// Which signer declared what, when AAuth-Hidden is keyed by signer label; empty for the single header.
+    pub hidden_by: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -94,7 +96,13 @@ pub fn verify(response: &Response, request: &Request, keys: KeyidKeys, now: i64,
     };
     let Some(Value::Object(digests)) = header_json(response, "aauth-field-digests") else { return refuse("field_digests_unreadable", vec![]) };
     let Some(Value::Object(salts)) = header_json(response, "aauth-field-salts") else { return refuse("field_salts_unreadable", vec![]) };
-    let declared: Vec<String> = if response.headers.contains_key("aauth-hidden") {
+    let hidden_by = match chain::hidden_by_signer(response) {
+        Ok(found) => found,
+        Err(_) => return refuse("hidden_list_unreadable", vec![]),
+    };
+    let declared: Vec<String> = if let Some(by) = &hidden_by {
+        by.iter().flat_map(|(_, fields)| fields.clone()).collect()
+    } else if response.headers.contains_key("aauth-hidden") {
         match header_json(response, "aauth-hidden").and_then(|v| serde_json::from_value(v).ok()) { Some(list) => list, None => return refuse("hidden_list_unreadable", vec![]) }
     } else {
         vec![]
@@ -132,5 +140,5 @@ pub fn verify(response: &Response, request: &Request, keys: KeyidKeys, now: i64,
 
     let mut hidden = missing;
     hidden.sort();
-    Ok(Verified { chain, hidden })
+    Ok(Verified { chain, hidden, hidden_by: hidden_by.unwrap_or_default() })
 }

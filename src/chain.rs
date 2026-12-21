@@ -166,6 +166,7 @@ fn value_of(cid: &Cid, response: &Response, request: &Request, digest: &str) -> 
         ("content-type", None) => header("content-type").map(|v| v.trim().to_string()).ok_or_else(|| "there is no content-type".to_string()),
         ("signature", Some(label)) => upstream("signature", label),
         ("aauth-received-digest", Some(label)) => upstream("aauth-received-digest", label),
+        ("aauth-hidden", Some(label)) => upstream("aauth-hidden", label),
         (name @ ("aauth-field-digests" | "aauth-hidden"), None) => header(name).map(|v| v.trim().to_string()).ok_or_else(|| format!("there is no {name}")),
         _ => Err(format!("cannot cover {}", cid.name)),
     }
@@ -232,6 +233,25 @@ fn agent_token_signer(jwt: &str, created: i64, token_keys: TokenKeys, label: &st
 
 fn text_of(member: &Member) -> Option<&str> { match &member.items.first()?.value { Bare::Str(s) | Bare::Token(s) | Bare::Bytes(s) => Some(s), _ => None } }
 
+/// The fields each signer declared hidden, when AAuth-Hidden is a Dictionary keyed by signer label: nothing when it is the single header, or
+/// absent. Says nothing about whether the signatures verify, so call it only on a response whose chain has.
+pub(crate) fn hidden_by_signer(response: &Response) -> Result<Option<Vec<(String, Vec<String>)>>, String> {
+    let h = response.headers;
+    let inputs = parse_dictionary(h.get("signature-input").ok_or("the response is not signed")?)?;
+    let keyed = inputs.iter().any(|m| m.items.iter().any(|i| component(i).is_ok_and(|c| c.name == "aauth-hidden" && c.key.is_some())));
+    if !keyed { return Ok(None); }
+    let mut all = Vec::new();
+    for member in parse_dictionary(h.get("aauth-hidden").ok_or("there is no aauth-hidden")?)? {
+        let mut pointers = Vec::new();
+        for item in &member.items {
+            let Bare::Str(pointer) = &item.value else { return Err(format!("{}'s aauth-hidden entry is not a list of strings", member.label)) };
+            pointers.push(pointer.clone());
+        }
+        all.push((member.label, pointers));
+    }
+    Ok(Some(all))
+}
+
 /// Verifies the chain. `keys(id, kid)` returns the signer's public key, or nothing for a signer it does not know (which fails closed).
 /// `token_keys(iss, kid)` does the same for the issuer of an agent token a signer presents (Signature-Key scheme `jwt`).
 /// `max_age` limits how old the outermost signature may be; `None` is an audit of an old response.
@@ -292,8 +312,20 @@ pub(crate) fn verify(profile: Profile, response: &Response, request: &Request, k
         Profile::Fields => String::new(),
     };
     let origin_components = if profile == Profile::Body { &ORIGIN_COMPONENTS } else { &FIELD_ORIGIN_COMPONENTS };
-    // AAuth-Hidden is one header, not one entry per signer, so only one re-signer can speak for it.
-    if profile == Profile::Fields {
+    // AAuth-Hidden is either one header for the whole list, which only one re-signer can speak for, or a Dictionary keyed by signer label,
+    // where each re-signer covers its own member and there can be any number of them.
+    let keyed = profile == Profile::Fields && covered.values().flatten().any(|c| c.name == "aauth-hidden" && c.key.is_some());
+    let mut members: Vec<String> = Vec::new();
+    if keyed {
+        if covered.values().flatten().any(|c| c.name == "aauth-hidden" && c.key.is_none()) { return Err("aauth-hidden is covered both whole and by member".into()); }
+        let text = h.get("aauth-hidden").ok_or("there is no aauth-hidden")?;
+        members = parse_dictionary(text).map_err(|e| format!("aauth-hidden cannot be read ({e})"))?.into_iter().map(|m| m.label).collect();
+        // A member nobody signed would be a declaration anyone could have added.
+        for member in &members {
+            let signed = order.iter().take(order.len() - 1).any(|(label, _)| label == member && covered[label].iter().any(|c| c.name == "aauth-hidden" && !c.req && c.key.as_deref() == Some(member)));
+            if !signed { return Err(format!("aauth-hidden has an entry for {member} that {member} did not sign")); }
+        }
+    } else if profile == Profile::Fields {
         if order.len() > 2 { return Err("field digests support one re-signer".into()); }
         if order.len() == 1 && h.contains_key("aauth-hidden") { return Err("aauth-hidden is present and no re-signer signed it".into()); }
     }
@@ -320,7 +352,9 @@ pub(crate) fn verify(profile: Profile, response: &Response, request: &Request, k
                 need.push(Cid::new("aauth-received-digest", false, Some(label)).text());
                 need.extend(ORIGIN_COMPONENTS.iter().map(|n| Cid::new(n, false, None).text()));
             } else {
-                need.extend(["@status", "content-type", "aauth-hidden"].iter().map(|n| Cid::new(n, false, None).text()));
+                need.extend(["@status", "content-type"].iter().map(|n| Cid::new(n, false, None).text()));
+                if !keyed { need.push(Cid::new("aauth-hidden", false, None).text()); }
+                else if members.contains(label) { need.push(Cid::new("aauth-hidden", false, Some(label)).text()); }
             }
         }
         let missing: Vec<&String> = need.iter().filter(|n| !names.contains(n)).collect();
