@@ -5,7 +5,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use response_signer::chain::{verify_chain_with, Chain, KnownKey, Request, Response, SignedRequest};
 use response_signer::fields_profile::{self, Refused, Verified};
 use response_signer::key_record::{resolve, thumbprint, Source};
-use response_signer::policy::{assess, assess_hidden, Assessment, Grant};
+use response_signer::policy::{assess, assess_hidden, assess_hidden_by, Assessment, Grant};
 use response_signer::sign::content_digest;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -207,6 +207,72 @@ fn a_hide_is_still_subject_to_policy() {
     let grant = |field: &str| [Grant { kid: "gw-key".into(), may: "redact".into(), fields: vec![field.into()] }];
     assert_eq!(assess_hidden(&found.chain, &found.hidden, &grant("/card")), Assessment::Permit { changed: None });
     assert_eq!(assess_hidden(&found.chain, &found.hidden, &grant("/total")), Assessment::Refuse { reason: "redaction_not_authorized", changed: None });
+}
+
+// ---- AAuth-Hidden keyed by signer label: two intermediaries, each hiding one field -----------------------------------------------------
+
+/// The resource's response (order fixed; card and total hideable) re-signed by `gw1` and then `gw2`. `first` and `second` are the pointers
+/// each declares; `forwarded_first` is what `gw2` puts in `gw1`'s member on the way on; `gone` are the fields whose salt is left out.
+fn two_hiders(first: &[&str], second: &[&str], forwarded_first: &[&str], gone: &[&str]) -> HashMap<String, String> {
+    let mut headers = hiding(gone);
+    let list = |pointers: &[&str]| format!("({})", pointers.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(" "));
+    let (digests, res, res_sig) = {
+        let res = headers["signature-input"].split(", gw=").next().unwrap().strip_prefix("res=").unwrap().to_string();
+        let res_sig = headers["signature"].split(", gw=").next().unwrap().strip_prefix("res=").unwrap().to_string();
+        (headers["aauth-field-digests"].clone(), res, res_sig)
+    };
+    assert!(!digests.is_empty());
+    let one = r#"("signature";key="res" "aauth-hidden";key="gw1" "content-type" "@status");created=20;keyid="gw-key""#;
+    let one_sig = sign(2, &format!("\"signature\";key=\"res\": {res_sig}\n\"aauth-hidden\";key=\"gw1\": {}\n\"content-type\": application/json\n\"@status\": 200\n\"@signature-params\": {one}", list(first)));
+    let two = r#"("signature";key="gw1" "aauth-hidden";key="gw2" "content-type" "@status");created=30;keyid="agent-key""#;
+    let two_sig = sign(3, &format!("\"signature\";key=\"gw1\": {one_sig}\n\"aauth-hidden\";key=\"gw2\": {}\n\"content-type\": application/json\n\"@status\": 200\n\"@signature-params\": {two}", list(second)));
+    headers.insert("aauth-hidden".into(), format!("gw1={}, gw2={}", list(forwarded_first), list(second)));
+    headers.insert("signature-input".into(), format!("res={res}, gw1={one}, gw2={two}"));
+    headers.insert("signature".into(), format!("res={res_sig}, gw1={one_sig}, gw2={two_sig}"));
+    headers
+}
+
+fn verify_fields(headers: &HashMap<String, String>, body: &str) -> Result<Verified, Refused> {
+    let request = Request { method: "GET", authority: "", path: "", signature: None, target_uri: Some(URI), signed: None };
+    fields_profile::verify(&Response { status: 200, headers, body: body.as_bytes() }, &request, &known, 100, None)
+}
+
+const BOTH_GONE: &str = r#"{"order":"42"}"#;
+
+#[test]
+fn two_intermediaries_each_hiding_one_field_verifies() {
+    let headers = two_hiders(&["/card"], &["/total"], &["/card"], &["/card", "/total"]);
+    let found = verify_fields(&headers, BOTH_GONE).unwrap();
+    assert_eq!(found.hidden, ["/card", "/total"]);
+    assert_eq!(found.hidden_by, [("gw1".to_string(), vec!["/card".to_string()]), ("gw2".to_string(), vec!["/total".to_string()])]);
+    let grants = |second: &str| [Grant { kid: "gw-key".into(), may: "redact".into(), fields: vec!["/card".into()] }, Grant { kid: "agent-key".into(), may: "redact".into(), fields: vec![second.into()] }];
+    assert_eq!(assess_hidden_by(&found.chain, &found.hidden, &found.hidden_by, &grants("/total")), Assessment::Permit { changed: None });
+    assert_eq!(assess_hidden_by(&found.chain, &found.hidden, &found.hidden_by, &grants("/card")), Assessment::Refuse { reason: "redaction_not_authorized", changed: None });
+    // The list alone does not say who hid what.
+    assert_eq!(assess_hidden(&found.chain, &found.hidden, &grants("/total")), Assessment::Refuse { reason: "hider_not_identified", changed: None });
+}
+
+#[test]
+fn a_second_intermediary_that_removes_a_field_without_declaring_it_is_refused() {
+    let headers = two_hiders(&["/card"], &[], &["/card"], &["/card", "/total"]);
+    let no = verify_fields(&headers, BOTH_GONE).unwrap_err();
+    assert_eq!((no.reason, no.fields), because("hidden_field_not_declared", &["/total"]));
+}
+
+#[test]
+fn a_second_intermediary_that_changes_the_first_ones_member_is_refused() {
+    // gw2 adds /total to gw1's entry, to put its own removal in gw1's name.
+    let headers = two_hiders(&["/card"], &[], &["/card", "/total"], &["/card", "/total"]);
+    let no = verify_fields(&headers, BOTH_GONE).unwrap_err();
+    assert_eq!(no.reason, "gw1's signature does not match what it covers");
+}
+
+#[test]
+fn a_member_its_signer_did_not_sign_is_refused() {
+    let mut headers = two_hiders(&["/card"], &["/total"], &["/card"], &["/card", "/total"]);
+    *headers.get_mut("aauth-hidden").unwrap() += r#", res=("/order")"#;
+    let no = verify_fields(&headers, BOTH_GONE).unwrap_err();
+    assert_eq!(no.reason, "aauth-hidden has an entry for res that res did not sign");
 }
 
 #[test]

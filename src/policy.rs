@@ -70,8 +70,24 @@ pub fn assess(chain: &Chain, label: &str, received: Option<&[u8]>, produced: &[u
 
 /// May this intermediary have hidden these fields? For a response signed with field digests, where `hidden` comes from verification.
 pub fn assess_hidden(chain: &Chain, hidden: &[String], grants: &[Grant]) -> Assessment {
+    // With more than one intermediary this list does not say who hid what: use `assess_hidden_by`.
+    if chain.hops.iter().filter(|hop| !hop.is_origin).count() > 1 { return Assessment::Refuse { reason: "hider_not_identified", changed: None }; }
     let Some(hop) = chain.hops.iter().find(|hop| !hop.is_origin) else { return Assessment::Refuse { reason: "signer_not_in_chain", changed: None } };
     if hidden.iter().all(|field| allowed(grants, &hop.kid, "redact", field)) { Assessment::Permit { changed: None } } else { Assessment::Refuse { reason: "redaction_not_authorized", changed: None } }
+}
+
+/// The same for `AAuth-Hidden` keyed by signer label: each signer needs permission for each field it declared and that was hidden.
+pub fn assess_hidden_by(chain: &Chain, hidden: &[String], hidden_by: &[(String, Vec<String>)], grants: &[Grant]) -> Assessment {
+    let refuse = |reason| Assessment::Refuse { reason, changed: None };
+    for field in hidden {
+        let mut declarers = hidden_by.iter().filter(|(_, fields)| fields.contains(field)).peekable();
+        if declarers.peek().is_none() { return refuse("redaction_not_declared"); }
+        for (label, _) in declarers {
+            let Some(hop) = chain.hops.iter().find(|hop| !hop.is_origin && &hop.label == label) else { return refuse("signer_not_in_chain") };
+            if !allowed(grants, &hop.kid, "redact", field) { return refuse("redaction_not_authorized"); }
+        }
+    }
+    Assessment::Permit { changed: None }
 }
 
 fn escape(key: &str) -> String { key.replace('~', "~0").replace('/', "~1") }
